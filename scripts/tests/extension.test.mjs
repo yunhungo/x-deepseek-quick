@@ -15,7 +15,8 @@ const workerSource = (
 )
   .replace(/^import[\s\S]*?from '\.\/auth-session\.js';\s*/m, '')
   .replace(/^import .*panel-opening.js';\s*/m, '')
-  .replace(/^import .*page-selection.js';\s*/m, '');
+  .replace(/^import .*page-selection.js';\s*/m, '')
+  .replace(/^import .*provider-(?:sessions|catalog|routes).js';\s*/gm, '');
 const uploadSource = await readFile(
   new URL('../../extension/upload.js', import.meta.url),
   'utf8',
@@ -122,6 +123,9 @@ function worker(selectedText = '') {
     },
   };
   vm.runInNewContext(workerSource, {
+    createProviderSessions: () => ({}),
+    providers: [],
+    restorableUrl: () => null,
     chrome,
     console,
     URL,
@@ -304,6 +308,7 @@ function sourceContext() {
       this.shadow = new FakeElement();
       return this.shadow;
     }
+    focus() {}
     remove() {
       this.removed = true;
     }
@@ -324,10 +329,13 @@ function sourceContext() {
     },
   };
   let focused = true;
+  let hovered;
+  const sent = [];
   const document = {
     createElement: () => new FakeElement(),
     documentElement: new FakeElement(),
     hasFocus: () => focused,
+    elementFromPoint: () => hovered,
   };
   document.documentElement.clientWidth = 1200;
   document.documentElement.clientHeight = 800;
@@ -341,6 +349,7 @@ function sourceContext() {
       storage: { local: { get: async () => ({}), set: async () => {} } },
       runtime: {
         id: 'test-id',
+        sendMessage: async (message) => { sent.push(message); },
         getURL: (value) => `chrome-extension://test-id/${value}`,
         onMessage: {
           addListener: (fn) => {
@@ -357,7 +366,7 @@ function sourceContext() {
     clearTimeout,
     setTimeout,
   });
-  const message = (type) => receive({ type }, { id: 'test-id' }, () => {});
+  const message = (type, extra = {}) => receive({ type, ...extra }, { id: 'test-id' }, () => {});
   const host = document.documentElement.children[0];
   const box = host.shadow.children.find(
     (node) => node.className === 'floating',
@@ -368,6 +377,11 @@ function sourceContext() {
     host,
     box,
     frame: box.children[0],
+    reopen: host.shadow.children.find((item) => item.className === 'reopen-control'),
+    sent,
+    setHovered(value) {
+      hovered = value;
+    },
     message,
     setFocus(value) {
       focused = value;
@@ -937,7 +951,7 @@ test('browser property ordering does not cause rules to be repeatedly replaced',
   );
 });
 
-test('manifest exposes invocation, local selection and whole-page text commands', async () => {
+test('manifest exposes invocation, service switching and both capture commands', async () => {
   const manifest = JSON.parse(
     await readFile(
       new URL('../../extension/manifest.json', import.meta.url),
@@ -947,8 +961,10 @@ test('manifest exposes invocation, local selection and whole-page text commands'
   assert.deepEqual(Object.keys(manifest.commands).sort(), [
     'capture-page',
     'capture-selection',
+    'cycle-provider',
     'toggle',
   ]);
+  assert.equal(manifest.commands['cycle-provider'].suggested_key.mac, 'MacCtrl+M');
   assert.equal(manifest.commands.toggle.suggested_key.mac, 'Command+Shift+D');
   assert.equal(manifest.commands['capture-selection'].suggested_key, undefined);
   assert.equal(manifest.commands['capture-page'].suggested_key, undefined);
@@ -1087,78 +1103,72 @@ test('popup completion never reopens a side panel from the worker', async () => 
   }
 });
 
-test('floating panel fades on outside interaction, restores on hover, and ignores scrolling', () => {
-  const context = sourceContext();
-  const { message, dispatch, box, host } = context;
+test('the collapsed panel releases mouse and keyboard until deliberately reopened', () => {
+  const { message, dispatch, box, host, reopen } = sourceContext();
   message('show-floating');
-  assert.equal(box.dataset.inactive, 'false');
-  const outside = {
-    target: {},
-    clientX: 600,
-    clientY: 100,
-    preventDefault() {},
-    stopImmediatePropagation() {},
-  };
+  assert.equal(box.inert, false);
+  assert.equal(reopen.hidden, true);
+  const outside = { target: {}, clientX: 600, clientY: 100 };
+
   dispatch('wheel', outside);
-  dispatch('scroll', outside);
-  assert.equal(box.dataset.inactive, 'false');
   dispatch('pointerdown', { ...outside, clientX: 1200 });
-  assert.equal(
-    box.dataset.inactive,
-    'false',
-    'native scrollbar drag stays active',
-  );
+  assert.equal(box.inert, false, 'scrollbar interaction leaves the open panel alone');
+
   dispatch('pointerdown', outside);
-  assert.equal(box.dataset.inactive, 'true');
-  dispatch('wheel', outside);
-  dispatch('scroll', outside);
-  assert.equal(
-    box.dataset.inactive,
-    'true',
-    'scrolling does not toggle opacity',
-  );
+  assert.equal(box.inert, true);
+  assert.equal(reopen.hidden, false);
   dispatch('pointerover', { target: host });
-  assert.equal(box.dataset.inactive, 'false');
-  dispatch('focusin', outside);
-  assert.equal(box.dataset.inactive, 'true');
   dispatch('focusin', { target: host });
-  assert.equal(box.dataset.inactive, 'false');
-  message('pick');
-  dispatch('pointerdown', outside);
-  assert.equal(
-    box.dataset.inactive,
-    'false',
-    'element selection keeps its restore state',
-  );
-  message('cancel-pick');
+  assert.equal(box.inert, true, 'passing over the dock does not cover the webpage again');
+
+  reopen.onclick();
+  assert.equal(box.inert, false);
+  dispatch('focusin', outside);
+  message('show-floating', { toggle: true });
+  assert.equal(box.inert, false);
+  assert.equal(box.hidden, false, 'the shortcut restores a collapsed panel');
+
   message('hide-floating');
-  dispatch('pointerdown', outside);
-  assert.equal(
-    box.dataset.inactive,
-    'false',
-    'hidden/fixed mode does not fade',
-  );
+  assert.equal(reopen.hidden, true);
 });
 
-test('nested iframe focus does not fade, app focus loss does, and reopening restores', async () => {
+test('clicking a page control exits element capture and keeps the original click', () => {
+  const context = sourceContext();
+  context.message('show-floating');
+  context.message('pick');
+  context.setHovered({
+    closest(selector) {
+      return selector.startsWith('button') ? this : null;
+    },
+  });
+  const event = {
+    target: {}, button: 0, clientX: 32, clientY: 80,
+    preventDefault() { assert.fail('capture swallowed a click on a page control'); },
+    stopImmediatePropagation() { assert.fail('capture swallowed a click on a page control'); },
+  };
+  context.dispatch('pointerdown', event);
+  assert.equal(context.listeners.get('click').size, 0);
+  assert.equal(context.box.inert, true);
+  assert.equal(context.sent.at(-1).type, 'capture-cancelled');
+});
+
+test('nested iframe focus preserves the panel but app focus loss releases the page', async () => {
   const context = sourceContext();
   const { message, dispatch, document, box, host } = context;
   message('show-floating');
   document.activeElement = host;
   dispatch('blur');
   await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal(box.dataset.inactive, 'false');
+  assert.equal(box.inert, false);
   context.setFocus(false);
   dispatch('blur');
   await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal(box.dataset.inactive, 'true');
+  assert.equal(box.inert, true);
   context.setFocus(true);
   dispatch('focus');
-  assert.equal(box.dataset.inactive, 'false');
-  dispatch('focusin', { target: {} });
-  assert.equal(box.dataset.inactive, 'true');
+  assert.equal(box.inert, true);
   message('show-floating');
-  assert.equal(box.dataset.inactive, 'false');
+  assert.equal(box.inert, false);
   dispatch('pagehide');
 });
 

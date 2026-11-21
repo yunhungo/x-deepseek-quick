@@ -11,6 +11,11 @@ import {
 } from './auth-session.js';
 import { openFixedPanel } from './panel-opening.js';
 import { readPageSelection } from './page-selection.js';
+import { createProviderSessions, selectionKey } from './provider-sessions.js';
+import { providers } from './provider-catalog.js';
+import { restorableUrl } from './provider-routes.js';
+
+const providerSessions = createProviderSessions(chrome, providers, restorableUrl);
 
 // Serialize preparation so parallel panels cannot replace one another's rules.
 let embedQueue = Promise.resolve();
@@ -271,13 +276,29 @@ async function openCapture(
   }
 }
 chrome.commands.onCommand.addListener(async (command, eventTab) => {
-  if (!['toggle', 'capture-selection', 'capture-page'].includes(command))
+  if (!['toggle', 'capture-selection', 'capture-page', 'cycle-provider'].includes(command))
     return;
   const tab =
     eventTab ||
     (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
   try {
-    if (command === 'toggle') await activate(tab, preferredMode, true);
+    if (command === 'cycle-provider') {
+      const source = await providerSessions.sourceFor(tab.id);
+      const key = selectionKey(source);
+      const [session, settings, commands] = await Promise.all([
+        chrome.storage.session.get(key), chrome.storage.local.get('defaultProvider'),
+        chrome.commands.getAll(),
+        chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['source.js'] }),
+      ]);
+      const shortcut = commands.find(({ name }) => name === command)?.shortcut || '';
+      const held = [];
+      if (/ctrl|⌃/i.test(shortcut)) held.push('Control');
+      if (/alt|option|⌥/i.test(shortcut)) held.push('Alt');
+      if (/command|cmd|search|⌘/i.test(shortcut)) held.push('Meta');
+      await chrome.tabs.sendMessage(tab.id, {
+        type: 'cycle-provider', service: session[key] ?? settings.defaultProvider, held,
+      });
+    } else if (command === 'toggle') await activate(tab, preferredMode, true);
     else
       await openCapture(tab, command === 'capture-selection' ? 'pick' : 'page');
   } catch {
@@ -290,8 +311,30 @@ const trustedPanel = (sender) =>
   sender.id === chrome.runtime.id &&
   sender.url?.split('?')[0] === chrome.runtime.getURL('panel.html');
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (message?.type === 'capture') return;
+  if (['capture', 'capture-cancelled'].includes(message?.type)) return;
   const run = async () => {
+    if (message?.type === 'apply-provider-switch') {
+      if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab?.id)
+        throw new Error('无效的切换来源');
+      const source = await providerSessions.sourceFor(sender.tab.id);
+      const service = providers.find(({ id }) => id === message.service)?.id;
+      if (!service) throw new Error('无效的服务');
+      if (service === 'deepseek') await providerSessions.closeSplit(source);
+      const tab = await chrome.tabs.get(source);
+      if (source !== sender.tab.id) {
+        await chrome.tabs.update(source, { active: true });
+        await chrome.windows.update(tab.windowId, { focused: true });
+      }
+      try {
+        await activate(tab, preferredMode);
+      } catch (error) {
+        if (preferredMode !== 'fixed') throw error;
+        // Chrome may refuse to open a side panel without a direct gesture.
+        await activate(tab, 'floating');
+      }
+      await chrome.storage.session.set({ [selectionKey(source)]: service });
+      return {};
+    }
     if (
       ['auth-connect', 'auth-forget', 'auth-client-status'].includes(
         message?.type,
@@ -367,6 +410,19 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         throw new Error('无效的面板来源');
       await prepareEmbed(source);
       return {};
+    }
+    if (['open-provider', 'close-provider-split'].includes(message.type) && trustedPanel(sender)) {
+      const source = Number(new URL(sender.url).searchParams.get('source'));
+      if (!Number.isInteger(source) || source <= 0)
+        throw new Error('无效的面板来源');
+      if (message.type === 'close-provider-split') {
+        await providerSessions.closeSplit(source);
+        return {};
+      }
+      const result = await providerSessions.open(source, message.service, message.presentation);
+      if (result.presentation === 'split')
+        await chrome.tabs.sendMessage(source, { type: 'hide-floating' }).catch(() => {});
+      return result;
     }
     const tabId = controls
       ? message.tabId

@@ -10,12 +10,12 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>DSQuick</title>
     <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="settings.css" />
   </head>
   <body>
     <header id="toolbar">
-      <img src="icons/32.png" width="24" height="24" alt="" /><strong
-        >DSQuick</strong
-      >
+      <button id="service" type="button" class="service-trigger" aria-label="切换服务"
+        aria-haspopup="menu" aria-expanded="false" aria-controls="service-menu"></button>
       <button
         id="pick"
         title="选择网页元素"
@@ -135,6 +135,7 @@
         </svg>
       </button>
     </header>
+    <div id="service-menu" class="service-menu" role="menu" aria-label="切换服务" hidden></div>
     <div id="theme-menu" role="menu" aria-label="外观" hidden>
       <button
         type="button"
@@ -163,6 +164,13 @@
     </div>
     <main>
       <iframe id="chat" title="DeepSeek" allow="clipboard-write"></iframe>
+      <section id="external-service" hidden>
+        <div class="external-card">
+          <h1 id="external-service-label"></h1>
+          <p id="external-service-note"></p>
+          <button id="open-service" type="button">打开官网 ↗</button>
+        </div>
+      </section>
     </main>
     <div id="notice" role="status" hidden>
       <span></span

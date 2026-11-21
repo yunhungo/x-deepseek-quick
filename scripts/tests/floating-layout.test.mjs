@@ -46,6 +46,9 @@ function layout({ saved, deferred = false, visual } = {}) {
     getAttribute(key) {
       return this[key] || null;
     }
+    setAttribute(key, value) {
+      this[key] = value;
+    }
     remove() {}
     getBoundingClientRect() {
       return {

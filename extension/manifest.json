@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DSQuick",
-  "version": "0.1.2",
+  "version": "0.2.3",
   "minimum_chrome_version": "116",
   "description": "DeepSeek 悬浮窗、侧栏与网页内容附件",
   "permissions": [
@@ -12,6 +12,18 @@
     "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": ["https://chat.deepseek.com/*"],
+  "optional_host_permissions": [
+    "https://www.qianwen.com/*",
+    "https://qianwen.com/*",
+    "https://chat.qwen.ai/*",
+    "https://www.google.com/*",
+    "https://google.com/*",
+    "https://chatgpt.com/*",
+    "https://www.chatgpt.com/*",
+    "https://www.doubao.com/*",
+    "https://doubao.com/*"
+  ],
+  "options_ui": { "page": "settings.html", "open_in_tab": true },
   "background": {
     "service_worker": "worker.js",
     "type": "module"
@@ -35,6 +47,10 @@
         "mac": "Command+Shift+D"
       },
       "description": "唤起 DSQuick"
+    },
+    "cycle-provider": {
+      "suggested_key": { "default": "Ctrl+M", "mac": "MacCtrl+M" },
+      "description": "循环选择聊天服务"
     },
     "capture-selection": {
       "description": "局部选择网页元素并添加附件"
@@ -65,8 +81,15 @@
         "panel.js",
         "panel.css",
         "icons/*",
+        "service-icons/*",
         "icons.svg",
-        "appearance.js"
+        "appearance.js",
+        "provider-catalog.js",
+        "provider-routes.js",
+        "provider-ui.js",
+        "settings.css",
+        "switcher.html",
+        "switcher.js"
       ],
       "matches": ["http://*/*", "https://*/*"]
     }

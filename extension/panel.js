@@ -10,9 +10,11 @@ import {
   saveAppearance,
   resolveScheme,
 } from './appearance.js';
+import { extensionVersion, providers } from './provider-catalog.js';
+import { mountServiceMenu } from './provider-ui.js';
+import { providerName, restorableUrl } from './provider-routes.js';
 
 const floating = new URLSearchParams(location.search).has('floating');
-document.querySelector('#toolbar').hidden = !floating;
 document.documentElement.dataset.mode = floating ? 'floating' : 'fixed';
 let selecting = false;
 const chat = document.querySelector('#chat');
@@ -61,17 +63,108 @@ document.querySelector('#notice button').onclick = () => {
   document.querySelector('#notice').hidden = true;
 };
 const routeKey = `route:${sourceTab}`;
-await act(async () => {
+const serviceKey = `service:${sourceTab}`;
+const externalService = document.querySelector('#external-service');
+const externalLabel = document.querySelector('#external-service-label');
+const externalNote = document.querySelector('#external-service-note');
+const openService = document.querySelector('#open-service');
+const [settings, session] = await Promise.all([
+  chrome.storage.local.get(['theme', 'defaultProvider', 'externalPresentation', 'providerOrder']),
+  chrome.storage.session.get([routeKey, serviceKey]),
+]);
+const deepseek = providers[0];
+let service = [session[serviceKey], settings.defaultProvider]
+  .find((value) => providers.some(({ id }) => id === value)) ?? deepseek.id;
+let loaded = false;
+let switching = false;
+let reloadRequired = chrome.runtime.getManifest().version !== extensionVersion;
+let presentation = settings.externalPresentation;
+let splitUnavailable = false;
+const canSplit = typeof chrome.tabs.createSplit === 'function';
+
+function externalPresentation() {
+  return canSplit && !splitUnavailable && presentation !== 'tab' ? 'split' : 'tab';
+}
+
+const serviceMenu = mountServiceMenu(
+  document.querySelector('#service'),
+  document.querySelector('#service-menu'),
+  providers,
+  {
+    onSelect: (id) => act(() => selectService(id)),
+    onSettings: () => act(() => chrome.runtime.openOptionsPage()),
+  },
+);
+serviceMenu.setOrder(settings.providerOrder);
+
+function renderService() {
+  const provider = providers.find(({ id }) => id === service);
+  const embedded = service === deepseek.id;
+  serviceMenu.select(service);
+  chat.hidden = !embedded;
+  externalService.hidden = embedded;
+  externalLabel.textContent = providerName(provider);
+  externalNote.textContent = reloadRequired
+    ? '扩展后台仍是旧版，请重新加载。'
+    : splitUnavailable
+      ? '此页面无法加入分屏。'
+      : '官网不允许在面板中嵌入。';
+  openService.textContent = reloadRequired
+    ? '前往扩展管理'
+    : externalPresentation() === 'split' ? '在当前窗口分屏' : '打开官网标签页 ↗';
+  for (const id of ['pick', 'page', 'login']) {
+    document.getElementById(id).hidden = !embedded;
+  }
+}
+
+async function loadDeepSeek() {
+  if (loaded) return;
   await request('prepare');
   const saved = await chrome.storage.session.get(routeKey);
-  const url =
-    typeof saved[routeKey] === 'string' ? new URL(saved[routeKey]) : null;
-  chat.src =
-    url?.origin === 'https://chat.deepseek.com'
-      ? url.href
-      : 'https://chat.deepseek.com/';
+  chat.src = restorableUrl(deepseek, saved[routeKey]) ?? deepseek.home;
+  loaded = true;
+}
+
+async function openProvider() {
+  try {
+    const result = await request('open-provider', { service, presentation: externalPresentation() });
+    if (!result.presentation) {
+      splitUnavailable = true;
+      renderService();
+    }
+  } catch (error) {
+    if (error.message !== '未知操作') throw error;
+    reloadRequired = true;
+    renderService();
+  }
+}
+
+async function selectService(id) {
+  if (switching) return;
+  switching = true;
+  try {
+    if (id === deepseek.id) {
+      await loadDeepSeek();
+      if (!reloadRequired && id !== service) await request('close-provider-split');
+    }
+    if (id !== service) cancelSelection();
+    await chrome.storage.session.set({ [serviceKey]: id });
+    service = id;
+    splitUnavailable = false;
+    renderService();
+  } finally {
+    switching = false;
+  }
+}
+
+openService.onclick = () => act(async () => {
+  if (reloadRequired) {
+    await chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
+    return;
+  }
+  await openProvider();
 });
-const settings = await chrome.storage.local.get('theme');
+renderService();
 const labels = THEME_LABELS;
 theme = normalizeTheme(settings.theme);
 const themeButton = document.querySelector('#theme');
@@ -242,13 +335,8 @@ window.addEventListener('message', (event) => {
   )
     return;
   if (['dsquick-ready', 'dsquick-location'].includes(event.data?.type)) {
-    const href = event.data.href;
-    if (
-      typeof href === 'string' &&
-      href.startsWith('https://chat.deepseek.com/')
-    ) {
-      chrome.storage.session.set({ [routeKey]: href }).catch(() => {});
-    }
+    const href = restorableUrl(deepseek, event.data.href);
+    if (href) chrome.storage.session.set({ [routeKey]: href }).catch(() => {});
   }
   if (
     event.data?.type === 'dsquick-glass-ready' &&
@@ -298,11 +386,12 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     sender.id !== chrome.runtime.id ||
     sender.tab?.id !== sourceTab ||
     sender.frameId !== 0 ||
-    message.type !== 'capture'
+    !['capture', 'capture-cancelled'].includes(message.type)
   )
     return;
   requesting = false;
   selecting = false;
+  if (message.type === 'capture-cancelled') return;
   act(async () => {
     if (
       !message.payload ||
@@ -365,6 +454,8 @@ window.addEventListener('pagehide', () => {
   for (const item of pending) clearTimeout(item.timeout);
 });
 
+if (service === deepseek.id) await act(loadDeepSeek);
+
 const captureKey = `capture:${sourceTab}`;
 async function consumeCapture(task) {
   if (
@@ -374,14 +465,32 @@ async function consumeCapture(task) {
   )
     return;
   await chrome.storage.session.remove(captureKey);
+  if (service !== deepseek.id) await selectService(deepseek.id);
   await capture(task.action);
 }
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && changes[serviceKey] && !switching) {
+    const id = changes[serviceKey].newValue;
+    if (providers.some((provider) => provider.id === id) && id !== service) {
+      cancelSelection();
+      service = id;
+      renderService();
+      if (id === deepseek.id) act(loadDeepSeek);
+    }
+  }
   if (area === 'session' && changes[captureKey]?.newValue)
     consumeCapture(changes[captureKey].newValue);
+  if (area === 'local' && changes.externalPresentation) {
+    presentation = changes.externalPresentation.newValue;
+    splitUnavailable = false;
+    renderService();
+  }
   if (area === 'local' && changes.theme) {
     theme = normalizeTheme(changes.theme.newValue);
     applyTheme();
+  }
+  if (area === 'local' && changes.providerOrder) {
+    serviceMenu.setOrder(changes.providerOrder.newValue);
   }
 });
 consumeCapture((await chrome.storage.session.get(captureKey))[captureKey]);

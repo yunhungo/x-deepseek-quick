@@ -14,6 +14,9 @@ for (const file of [
   'bootstrap.js',
   'worker.js',
   'page-selection.js',
+  'provider-sessions.js',
+  'settings.js',
+  'switcher.js',
   'plugin-notice.js',
   'panel.html',
   'panel.js',
@@ -33,6 +36,24 @@ for (const file of [
     new URL(file, output),
   );
 }
+for (const file of ['provider-routes.js', 'provider-ui.js']) {
+  await cp(new URL(`../shared/${file}`, import.meta.url), new URL(file, output));
+}
+const catalog = await readFile(new URL('../shared/providers.json', import.meta.url), 'utf8');
+const manifest = JSON.parse(await readFile(new URL('manifest.json', output), 'utf8'));
+await writeFile(new URL('provider-catalog.js', output), `export const providers = ${catalog.trim()};
+export const extensionVersion = ${JSON.stringify(manifest.version)};
+`);
+await writeFile(new URL('settings.css', output),
+  compile(new URL('../shared/provider-ui.scss', import.meta.url).pathname).css);
+const settings = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+await writeFile(new URL('settings.html', output), settings
+  .replace('/shared/provider-ui.scss', 'settings.css')
+  .replace('/src/main.ts', 'settings.js'));
+await writeFile(new URL('switcher.html', output), settings
+  .replace('/shared/provider-ui.scss', 'settings.css')
+  .replace('/src/main.ts', 'switcher.js'));
+const switcherSource = await readFile(new URL('../extension/switcher-source.js', import.meta.url), 'utf8');
 const sourceScript = await readFile(
   new URL('../extension/source.js', import.meta.url),
   'utf8',
@@ -42,10 +63,10 @@ const sourceStyles = compile(
 ).css;
 await writeFile(
   new URL('source.js', output),
-  sourceScript.replace(
+  `${switcherSource}\n${sourceScript.replace(
     "'__DSQUICK_SOURCE_STYLE__'",
     JSON.stringify(sourceStyles),
-  ),
+  )}`,
 );
 await writeFile(
   new URL('panel.css', output),
@@ -61,4 +82,9 @@ for (const size of [32, 128]) {
     new URL(`icons/${size}.png`, output),
   );
 }
+await cp(
+  new URL('../public/service-icons/', import.meta.url),
+  new URL('service-icons/', output),
+  { recursive: true },
+);
 console.log('Chrome extension: extension/dist');

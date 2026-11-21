@@ -11,7 +11,7 @@
   --hover: #0000000a;
   --radius: 8px;
   --space: 8px;
-  --icon: 30px;
+  --icon: 28px;
   --font: 13px;
   --shadow: 0 4px 20px #0002;
 }
@@ -175,6 +175,49 @@ iframe {
 html[data-mode='floating'] main {
   background: transparent;
 }
+#external-service {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-height: 100%;
+  padding: 16px;
+  text-align: center;
+}
+.external-card {
+  padding: calc(var(--space) * 2);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.5);
+  background: var(--surface);
+}
+#external-service[hidden],
+#chat[hidden] {
+  display: none;
+}
+#external-service-label {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+#external-service-note {
+  margin: var(--space) 0 calc(var(--space) * 2);
+  color: var(--service-muted);
+}
+#open-service {
+  height: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font: inherit;
+}
+#open-service:hover {
+  background: var(--hover);
+}
+@media (max-width: 340px) {
+  #toolbar .service-trigger .service-meta { display: none; }
+}
+@media (max-width: 285px) {
+  #toolbar .service-trigger .service-copy { display: none; }
+}
 // Every toolbar glyph shares a view box, baseline and hit target.
 .ui-icon {
   display: block;
@@ -196,7 +239,8 @@ html[data-mode='floating'] main {
   display: none;
 }
 #toolbar {
-  gap: 4px;
+  gap: 3px;
+  padding: 5px var(--space);
 }
 #toolbar img {
   display: block;

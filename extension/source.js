@@ -15,16 +15,34 @@
   document.documentElement.append(host);
   const box = document.createElement('div');
   box.className = 'floating';
+  box.dataset.inactive = 'false';
   box.hidden = true;
   const frame = document.createElement('iframe');
   frame.title = 'DSQuick';
   // Keep media queries independent of the last explicit panel theme.
   frame.style.setProperty('color-scheme', 'light dark', 'important');
   box.append(frame);
-  shadow.append(box);
+  const reopen = document.createElement('button');
+  reopen.type = 'button';
+  reopen.className = 'reopen-control';
+  reopen.textContent = 'DS';
+  reopen.title = '展开 DSQuick';
+  reopen.setAttribute('aria-label', reopen.title);
+  reopen.hidden = true;
+  reopen.onclick = () => {
+    setInactive(false);
+    frame.focus();
+  };
+  shadow.append(box, reopen);
   let focusTimer;
+  let switchService;
+  let resumePanel = false;
   function setInactive(inactive) {
-    box.dataset.inactive = String(inactive);
+    if (box.inert !== inactive) {
+      box.dataset.inactive = String(inactive);
+      box.inert = inactive;
+    }
+    reopen.hidden = box.hidden || !inactive;
   }
   function insidePanel(event) {
     return (
@@ -33,8 +51,7 @@
     );
   }
   function focusChanged(event) {
-    if (box.hidden || selecting) return;
-    setInactive(!insidePanel(event));
+    if (!box.hidden && !selecting && !insidePanel(event)) setInactive(true);
   }
   window.addEventListener(
     'pointerdown',
@@ -50,18 +67,7 @@
     true,
   );
   window.addEventListener('focusin', focusChanged, true);
-  window.addEventListener(
-    'pointerover',
-    (event) => {
-      if (insidePanel(event)) setInactive(false);
-    },
-    true,
-  );
-  window.addEventListener('focus', () => {
-    clearTimeout(focusTimer);
-    if (document.activeElement === host || document.activeElement === frame)
-      setInactive(false);
-  });
+  window.addEventListener('focus', () => clearTimeout(focusTimer));
   window.addEventListener('blur', () => {
     clearTimeout(focusTimer);
     // Entering either nested iframe also blurs this window; document.hasFocus
@@ -214,7 +220,6 @@
   window.visualViewport?.addEventListener('resize', viewportChanged);
   window.visualViewport?.addEventListener('scroll', viewportChanged);
   let selecting = false,
-    target,
     pointer,
     raf;
   const mark = document.createElement('div');
@@ -307,32 +312,38 @@
   }
   function stop() {
     selecting = false;
-    setInactive(false);
+    pointer = undefined;
     box.style.visibility = '';
     cancelAnimationFrame(raf);
     mark.remove();
     hint.remove();
     window.removeEventListener('pointermove', move, true);
     window.removeEventListener('click', choose, true);
-    window.removeEventListener('pointerdown', suppress, true);
+    window.removeEventListener('pointerdown', pickPointerDown, true);
     window.removeEventListener('keydown', key, true);
     window.removeEventListener('scroll', refresh, true);
     window.removeEventListener('resize', refresh);
+  }
+  function pickTarget(event) {
+    if (event.clientX >= document.documentElement.clientWidth ||
+        event.clientY >= document.documentElement.clientHeight) return null;
+    const node = document.elementFromPoint(event.clientX, event.clientY);
+    if (!node || node === host || node.closest(blocked) ||
+        node.closest('button,[role="button"],[contenteditable]:not([contenteditable="false"])'))
+      return null;
+    // Prefer the nearest meaningful text block when the hit is a text wrapper.
+    return ['SPAN', 'B', 'STRONG', 'EM'].includes(node.tagName)
+      ? node.closest('p,li,td,th,article,section,div') || node
+      : node;
   }
   function refresh() {
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => {
       if (!selecting || !pointer) return;
-      target = document.elementFromPoint(pointer.x, pointer.y);
-      if (!target || target === host || target.closest(blocked)) {
-        mark.hidden = true;
-        return;
-      }
-      // Text wrappers become meaningful blocks, images remain individually selectable.
-      if (['SPAN', 'B', 'STRONG', 'EM'].includes(target.tagName))
-        target = target.closest('p,li,td,th,article,section,div') || target;
+      const target = pickTarget(pointer);
+      mark.hidden = !target;
+      if (!target) return;
       const r = target.getBoundingClientRect();
-      mark.hidden = false;
       Object.assign(mark.style, {
         left: `${r.left}px`,
         top: `${r.top}px`,
@@ -341,7 +352,17 @@
       });
     });
   }
-  function suppress(event) {
+  function cancelPick() {
+    // Collapse before restoring the panel so the first click hits the page.
+    stop();
+    if (!box.hidden) setInactive(true);
+    chrome.runtime.sendMessage({ type: 'capture-cancelled' }).catch(() => {});
+  }
+  function pickPointerDown(event) {
+    if (event.button !== 0 || !pickTarget(event)) {
+      cancelPick();
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
   }
@@ -350,18 +371,20 @@
     refresh();
   }
   function key(event) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      stop();
-    }
-  }
-  async function choose(event) {
-    if (!target || mark.hidden) return;
+    if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const selected = target,
-      rect = selected.getBoundingClientRect();
+    cancelPick();
+  }
+  async function choose(event) {
+    const selected = pickTarget(event);
+    if (!selected) {
+      cancelPick();
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const rect = selected.getBoundingClientRect();
     const payload = snapshot(selected);
     stop();
     if (selected.tagName === 'IMG') box.style.visibility = 'hidden';
@@ -386,20 +409,35 @@
   }
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (message.type === 'cycle-provider') {
+      if (selecting) cancelPick();
+      switchService ??= attachServiceSwitcher(shadow, {
+        onOpen() {
+          resumePanel = !box.hidden && !box.inert;
+          if (resumePanel) setInactive(true);
+        },
+        onClose(restoreFocus) {
+          if (restoreFocus && resumePanel && !box.hidden) setInactive(false);
+          resumePanel = false;
+        },
+      });
+      switchService.open(message.service, message.held);
+    }
     if (message.type === 'show-floating') {
+      switchService?.close();
       if (!frame.getAttribute('src'))
         frame.src = chrome.runtime.getURL(
           `panel.html?floating=1&source=${message.tabId}`,
         );
-      box.hidden = message.toggle ? !box.hidden : false;
-      if (!box.hidden) {
-        syncViewport();
-        setInactive(false);
-      }
+      box.hidden = Boolean(message.toggle && !box.hidden && !box.inert);
+      setInactive(false);
+      if (!box.hidden) syncViewport();
     }
     if (message.type === 'hide-floating') {
-      stop();
+      switchService?.close();
       box.hidden = true;
+      setInactive(false);
+      stop();
     }
     if (
       message.type === 'frame-scheme' &&
@@ -428,13 +466,15 @@
       saveBounds();
     }
     if (message.type === 'pick') {
+      switchService?.close();
       stop();
       selecting = true;
       box.style.visibility = 'hidden';
+      mark.hidden = true;
       shadow.append(mark, hint);
       window.addEventListener('pointermove', move, true);
       window.addEventListener('click', choose, true);
-      window.addEventListener('pointerdown', suppress, true);
+      window.addEventListener('pointerdown', pickPointerDown, true);
       window.addEventListener('keydown', key, true);
       window.addEventListener('scroll', refresh, true);
       window.addEventListener('resize', refresh);
@@ -448,6 +488,7 @@
     reply({});
   });
   window.addEventListener('pagehide', () => {
+    switchService?.close();
     stop();
     clearTimeout(saveBoundsTimer);
     clearTimeout(focusTimer);

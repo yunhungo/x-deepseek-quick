@@ -29,7 +29,7 @@
   pointer-events: none;
 }
 .floating {
-  --dsq-fade-duration: 240ms;
+  --dsq-fade-duration: 150ms;
   --dsq-fade-easing: ease-out;
   --dsq-content-opacity: 1;
   --dsq-backdrop-opacity: 1;
@@ -48,7 +48,7 @@
   resize: both;
   overflow: hidden;
   border: 1px solid var(--dsq-border);
-  border-radius: 20px;
+  border-radius: 16px;
   box-shadow: var(--dsq-shadow);
   transition:
     border-color var(--dsq-fade-duration) var(--dsq-fade-easing),
@@ -62,20 +62,23 @@
   border-radius: inherit;
   pointer-events: none;
   background: #80808018;
-  backdrop-filter: blur(28px);
+  backdrop-filter: blur(24px);
   opacity: var(--dsq-backdrop-opacity);
   transition: opacity var(--dsq-fade-duration) var(--dsq-fade-easing);
 }
 .floating[data-inactive='true'] {
-  --dsq-content-opacity: 0.015;
+  --dsq-content-opacity: 0;
   --dsq-backdrop-opacity: 0;
-  --dsq-border: #8889;
-  --dsq-shadow: 0 12px 40px #0000;
+  --dsq-border: transparent;
+  --dsq-shadow: 0 0 0 transparent;
+  pointer-events: none;
+  resize: none;
 }
-.floating[hidden] {
+.floating[hidden],
+.reopen-control[hidden] {
   display: none;
 }
-iframe {
+.floating > iframe {
   position: relative;
   display: block;
   opacity: var(--dsq-content-opacity);
@@ -89,4 +92,65 @@ iframe {
   .floating {
     --dsq-fade-duration: 0ms;
   }
+}
+
+.reopen-control {
+  --dock-bg: #fafafaf0;
+  --dock-ink: #282828;
+  --dock-border: #20202026;
+  --dock-shadow: 0 4px 16px #0002;
+  position: fixed;
+  left: 10px;
+  bottom: 16px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 35px;
+  height: 32px;
+  border: 1px solid var(--dock-border);
+  border-radius: 10px;
+  background: var(--dock-bg);
+  color: var(--dock-ink);
+  font: 650 11px system-ui, sans-serif;
+  box-shadow: var(--dock-shadow);
+  backdrop-filter: blur(16px);
+  cursor: pointer;
+  z-index: 2147483646;
+  user-select: none;
+}
+.reopen-control:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (prefers-color-scheme: dark) {
+  .reopen-control {
+    --dock-bg: #262626ef;
+    --dock-ink: #ededed;
+    --dock-border: #ffffff29;
+    --dock-shadow: 0 4px 16px #0005;
+  }
+}
+
+.switcher-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 2147483647;
+  pointer-events: none;
+}
+.switcher-backdrop[hidden],
+.switcher-backdrop iframe[hidden] {
+  display: none;
+}
+.switcher-backdrop iframe {
+  display: block;
+  width: min(306px, calc(100vw - 24px));
+  height: min(224px, calc(100dvh - 24px));
+  border: 0;
+  border-radius: 15px;
+  background: transparent;
+  backdrop-filter: blur(22px);
+  box-shadow: 0 10px 34px #0004;
+  pointer-events: auto;
 }

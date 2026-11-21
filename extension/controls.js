@@ -81,6 +81,7 @@ theme.onchange = () =>
     await saveAppearance(theme.value);
     applyTheme();
   });
+document.querySelector('#settings').onclick = () => act(() => chrome.runtime.openOptionsPage());
 document.querySelector('#open').onclick = () => act(show);
 function capture(action) {
   return requestPanel('capture-request', action);
