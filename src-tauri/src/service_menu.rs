@@ -5,7 +5,8 @@
 use std::sync::Mutex;
 
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
     menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
     window::{Effect, EffectState, EffectsBuilder},
 };
@@ -20,6 +21,12 @@ pub(crate) const PICKER: &str = "service-picker";
 const CYCLE: &str = "cycle-service";
 const RELOAD: &str = "reload-service";
 const BROWSER: &str = "browser-service";
+const PICKER_WIDTH: f64 = 318.0;
+
+fn picker_height(services: usize) -> f64 {
+    // Keep the row, padding, and border in sync with provider-ui.scss.
+    services as f64 * 45.0 + 24.0
+}
 
 #[derive(Default)]
 struct PickerState(Mutex<Option<String>>);
@@ -149,7 +156,7 @@ fn local_window(app: &AppHandle, picker: bool) -> tauri::Result<WebviewWindow> {
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     if picker {
         builder = builder
-            .inner_size(318.0, 250.0)
+            .inner_size(PICKER_WIDTH, picker_height(PROVIDERS.len()))
             .visible(false)
             .decorations(false)
             .resizable(false)
@@ -221,11 +228,28 @@ pub fn cycle(app: &AppHandle) -> tauri::Result<()> {
     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
         let position = main.outer_position()?;
         let size = main.outer_size()?;
-        let picker_size = picker.outer_size()?;
-        picker.set_position(PhysicalPosition::new(
-            position.x + (size.width as i32 - picker_size.width as i32) / 2,
-            position.y + (size.height as i32 - picker_size.height as i32) / 2,
-        ))?;
+        let monitor = main.current_monitor()?;
+        let work_area = monitor.as_ref().map(|monitor| monitor.work_area());
+        let mut picker_size = LogicalSize::new(PICKER_WIDTH, picker_height(highlighted.1.len()))
+            .to_physical::<u32>(main.scale_factor()?);
+        if let Some(area) = work_area {
+            picker_size.width = picker_size.width.min(area.size.width);
+            picker_size.height = picker_size.height.min(area.size.height);
+        }
+        let mut x = position.x + (size.width as i32 - picker_size.width as i32) / 2;
+        let mut y = position.y + (size.height as i32 - picker_size.height as i32) / 2;
+        if let Some(area) = work_area {
+            x = x.clamp(
+                area.position.x,
+                area.position.x + (area.size.width - picker_size.width) as i32,
+            );
+            y = y.clamp(
+                area.position.y,
+                area.position.y + (area.size.height - picker_size.height) as i32,
+            );
+        }
+        picker.set_size(picker_size)?;
+        picker.set_position(PhysicalPosition::new(x, y))?;
     }
     let _ = app.emit_to(PICKER, "highlight-provider", highlighted);
     picker.show()?;
@@ -416,5 +440,17 @@ pub fn close_service_picker(app: AppHandle) {
     }
     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
         let _ = main.set_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::picker_height;
+
+    #[test]
+    fn picker_fits_each_catalog_row_with_padding() {
+        assert_eq!(picker_height(5), 249.0);
+        assert_eq!(picker_height(6), 294.0);
+        assert_eq!(picker_height(8), 384.0);
     }
 }

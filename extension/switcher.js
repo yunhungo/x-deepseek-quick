@@ -47,4 +47,4 @@ window.addEventListener('keyup', (event) => {
   void picker.confirm();
 });
 
-parent.postMessage({ type: 'dsquick-picker-ready' }, '*');
+parent.postMessage({ type: 'dsquick-picker-ready', rows: providers.length }, '*');

@@ -237,10 +237,11 @@
 
 .picker-page {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   margin: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
   color: var(--service-text);
   font: var(--service-font)/1.35 system-ui, sans-serif;
 }
@@ -254,6 +255,7 @@
   border-radius: 19px;
   background: var(--picker-glass, var(--service-glass));
   overflow: auto;
+  overscroll-behavior: contain;
 }
 .picker-dialog .service-option { min-height: 45px; }
 .picker-dialog .service-option[aria-current='true'] { background: var(--service-hover); }

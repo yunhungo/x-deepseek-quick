@@ -42,6 +42,9 @@ function attachServiceSwitcher(shadow, { onOpen, onClose }) {
       if (event.source !== frame.contentWindow || event.origin !== origin) return;
       const type = event.data?.type;
       if (type === 'dsquick-picker-ready') {
+        const { rows } = event.data;
+        if (!Number.isSafeInteger(rows) || rows < 1) return;
+        frame.style.setProperty('--dsquick-picker-rows', rows);
         ready = true;
         if (session) showPicker();
         return;

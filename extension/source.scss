@@ -146,7 +146,7 @@
 .switcher-backdrop iframe {
   display: block;
   width: min(306px, calc(100vw - 24px));
-  height: min(224px, calc(100dvh - 24px));
+  height: min(calc(18px + 41px * var(--dsquick-picker-rows)), calc(100dvh - 24px));
   border: 0;
   border-radius: 15px;
   background: transparent;
