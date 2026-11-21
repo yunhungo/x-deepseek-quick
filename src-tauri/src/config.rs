@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, WebviewUrl, utils::config::WindowConfig};
+use tauri::{AppHandle, Manager};
 use url::Url;
 
 pub const DEFAULT_CHAT_URL: &str = "https://chat.deepseek.com/";
@@ -126,15 +126,6 @@ impl Settings {
     pub fn parse(raw: &str) -> Result<Self, String> {
         let parsed: Settings = serde_json::from_str(raw).map_err(|error| error.to_string())?;
         parsed.validated()
-    }
-
-    pub fn apply_chat_url(&self, window: &mut WindowConfig) -> Result<(), String> {
-        let url = Url::parse(&self.chat_url).map_err(|error| error.to_string())?;
-        if url.scheme() != "https" || url.host_str().is_none() {
-            return Err("chatUrl must be an https URL with a host".into());
-        }
-        window.url = WebviewUrl::External(url);
-        Ok(())
     }
 
     /// Page softening runs on macOS, Windows, and Linux.

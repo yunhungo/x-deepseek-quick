@@ -1,6 +1,15 @@
+<!--
+@created 2026-11-03
+@description 说明 DSQuick 桌面应用与 Chrome 扩展的使用和构建方式
+@author yunhungo
+-->
 # DSQuick
 
-非官方 DeepSeek 网页桌面壳，支持 macOS、Linux 与 Windows。账号、聊天和上传由 DeepSeek 官网处理，应用不调用私有聊天接口。
+DSQuick 是支持 macOS、Linux、Windows 和 Chrome 的 AI 网页启动器。菜单包含 DeepSeek、千问（中国大陆）、Qwen（国际版）、Google AI Mode、ChatGPT 和豆包。账号和聊天由各官网处理。
+
+桌面端在「服务」菜单中直接切换或打开设置。macOS 上按住 Ctrl 并按 M 循环选择，松开 Ctrl 打开所选服务。选择器也支持 Enter 确认、Esc 取消。可在设置中修改组合键和下次启动时的默认服务。切换或退出时会在本机记住各服务最后的对话链接，可用 Command/Ctrl+R 刷新当前网页。如果某个官网要求完整浏览器环境，可从「服务」菜单在默认浏览器中打开。
+
+启用磨砂时，桌面端豆包对话区和停靠侧栏透出系统背景。输入框、登录弹窗和浮动侧栏沿用官网样式。
 
 ## 网页运行演示
 
@@ -23,7 +32,7 @@ npm run tauri build -- --bundles app
 
 macOS 成果为 `src-tauri/target/release/bundle/macos/DSQuick.app`。其他系统运行 `npm run tauri build`，在 `src-tauri/target/release/bundle/` 获取对应安装包。桌面库仅生成 `rlib`，不生成移动端库。
 
-桌面 App 不注册全局快捷键。macOS 用 Command+Q 退出，Command+W 隐藏窗口；点击 Dock 图标或再次启动会显示已有窗口。
+桌面设置可分别修改「切换」和「打开」。macOS 默认用 Ctrl+M 切换服务，App 运行时用 Command+Space 从其他应用或隐藏状态唤起窗口。若打开组合键被占用，可在设置中改键。Command+W 隐藏主窗口，Command+Q 退出 App。
 
 macOS 隐藏原生标题栏与交通灯，顶部空白可拖动；按钮和输入控件优先接收点击。整个窗口采用 20px 圆角，最小尺寸为 420 × 480。窗口大小和位置自动保存。
 
@@ -64,7 +73,7 @@ npm run tauri bundle -- --bundles app
 
 WebView 明确关闭无痕模式，使用系统持久化网站数据存储。Cookie、Local Storage 与登录状态由 WebKit/WebView 在本机管理，不导出到源码或配置。保留原应用标识 `app.deepseekglass.launcher`，改名不会主动隔离原有登录数据；会话期限、退出登录和远端撤销仍由 DeepSeek 控制。窗口状态与本机配置、网站数据都不应进入 Git。
 
-远程网页仅获主窗口拖动权限，无文件系统或 shell 权限；只允许主窗口的 DeepSeek 官网调用拖动。登录弹窗允许在 WebView 内完成。网页没有本机文件访问能力，文件拖放交给官网上传控件。
+服务目录中的受支持官网仅获主窗口拖动权限。登录弹窗允许在 WebView 内完成，文件拖放交给官网上传控件。
 
 ## 图标
 

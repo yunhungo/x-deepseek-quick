@@ -14,7 +14,6 @@
     maxDepth: 6,
     maxNodes: 160,
     protectedSelector: 'pre, code, textarea, input, button, select, [contenteditable], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-modal="true"], [data-message-role], [data-testid*="message"]',
-    interactiveSelector: 'button, a, input, textarea, select, [role="button"], [contenteditable]',
   });
 
   // Unknown structures stay untouched. Size alone never identifies a surface.
@@ -116,7 +115,6 @@
         [data-dsq-code-frame]{border-radius:12px!important;overflow:hidden!important;}
       `;
       (d.head || root).appendChild(style);
-      d.addEventListener('mousedown', drag, { capture: true });
       d.addEventListener('scroll', scheduler.onScroll, { capture: true, passive: true });
       observer = new w.MutationObserver(schedule);
       observer.observe(root, observation);
@@ -127,15 +125,6 @@
         root.setAttribute('data-dsq-glass', '');
         refresh();
       }
-    }
-
-    function drag(event) {
-      if (event.button !== 0 || event.clientY > 24) return;
-      if (event.target.closest?.(POLICY.interactiveSelector)) return;
-      const invoke = w.__TAURI_INTERNALS__?.invoke;
-      if (!invoke) return;
-      event.preventDefault();
-      invoke('plugin:window|start_dragging', { label: 'main' }).catch(() => {});
     }
 
     function schedule(records) {
@@ -356,7 +345,6 @@
       observer?.disconnect();
       scheduler.dispose();
       disposeIme();
-      d.removeEventListener('mousedown', drag, { capture: true });
       d.removeEventListener('scroll', scheduler.onScroll, { capture: true });
       w.removeEventListener('resize', schedule);
       w.removeEventListener('pagehide', onPageHide);

@@ -1,24 +1,53 @@
 <!doctype html>
-<html lang="zh-Hans">
+<!--
+ @created 2026-11-18
+ @description Chrome 扩展和桌面端共用的服务设置页
+ @author yunhungo
+-->
+<html lang="zh-CN">
   <head>
-    <meta charset="UTF-8" />
-    <link rel="stylesheet" href="/src/styles.css" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DeepSeek Glass</title>
-    <script type="module" src="/src/main.ts" defer></script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>DSQuick 设置</title>
+    <link rel="stylesheet" href="/shared/provider-ui.scss" />
   </head>
-  <body>
-    <main id="root">
-      <p class="mark">DeepSeek Glass</p>
-      <h1>聊天窗口在原生壳里打开</h1>
-      <p>
-        正式界面是 <span>https://chat.deepseek.com/</span>，由 Tauri
-        窗口直接加载。这个本地页面只是打包进应用的最小前端，平时不会出现。
-      </p>
-      <p class="en">
-        The app window loads the official DeepSeek chat page. This local shell
-        is only here so the Tauri bundle has a frontend to compile.
-      </p>
+  <body class="settings-page">
+    <main class="settings-shell">
+      <section class="settings-section" aria-labelledby="settings-title">
+        <h2 id="settings-title">默认服务</h2>
+        <div id="settings-services" role="radiogroup" aria-labelledby="settings-title"></div>
+      </section>
+      <section class="settings-section" aria-labelledby="shortcut-title">
+        <h2 id="shortcut-title">快捷键</h2>
+        <div class="shortcut-row">
+          <label for="service-shortcut">切换</label>
+          <button type="button" id="service-shortcut" aria-label="更改切换快捷键">Ctrl+M</button>
+        </div>
+        <div class="shortcut-row" id="open-shortcut-row" hidden>
+          <label for="open-shortcut">打开</label>
+          <button type="button" id="open-shortcut" aria-label="更改打开快捷键">⌘ Space</button>
+        </div>
+      </section>
+      <section id="external-presentation-section" class="settings-section" hidden>
+        <div class="shortcut-row">
+          <label for="external-presentation">官网手动打开方式</label>
+          <select id="external-presentation">
+            <option value="split">同一窗口分屏</option>
+            <option value="tab">官网标签页</option>
+          </select>
+        </div>
+        <div class="shortcut-row">
+          <label for="remember-provider-links">关闭聊天页后恢复官网链接</label>
+          <button id="remember-provider-links" type="button"></button>
+        </div>
+      </section>
+      <p class="settings-status" role="status"></p>
     </main>
+    <section class="picker-dialog" role="dialog" aria-modal="true" aria-label="切换服务" hidden>
+      <div class="picker-services"></div>
+      <p class="picker-status" role="status"></p>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

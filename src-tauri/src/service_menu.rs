@@ -1,0 +1,420 @@
+// @created 2026-11-18
+// @description 提供原生服务菜单、设置窗口与中央快捷切换器
+// @author yunhungo
+
+use std::sync::Mutex;
+
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
+    window::{Effect, EffectState, EffectsBuilder},
+};
+
+use crate::{
+    MAIN_LABEL, open_shortcut,
+    providers::{self, PROVIDERS, Sessions},
+};
+
+const SETTINGS: &str = "settings";
+pub(crate) const PICKER: &str = "service-picker";
+const CYCLE: &str = "cycle-service";
+const RELOAD: &str = "reload-service";
+const BROWSER: &str = "browser-service";
+
+#[derive(Default)]
+struct PickerState(Mutex<Option<String>>);
+
+pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    app.manage(PickerState::default());
+    let menu = Menu::default(app)?;
+    let services = Submenu::with_id(app, "services", "服务", true)?;
+    let sessions = app.state::<Sessions>();
+    for id in sessions.order() {
+        let provider = providers::get(&id).expect("configured provider");
+        services.append(&CheckMenuItem::with_id(
+            app,
+            &provider.id,
+            provider.label(),
+            true,
+            provider.id == sessions.active(),
+            None::<&str>,
+        )?)?;
+    }
+    services.append(&PredefinedMenuItem::separator(app)?)?;
+    services.append(&MenuItem::with_id(
+        app,
+        CYCLE,
+        "切换服务…",
+        true,
+        if cfg!(target_os = "macos") {
+            None
+        } else {
+            Some(sessions.shortcut())
+        },
+    )?)?;
+    services.append(&MenuItem::with_id(
+        app,
+        RELOAD,
+        "刷新当前网页",
+        true,
+        Some("CmdOrCtrl+R"),
+    )?)?;
+    services.append(&MenuItem::with_id(
+        app,
+        BROWSER,
+        "在默认浏览器打开",
+        true,
+        None::<&str>,
+    )?)?;
+    services.append(&MenuItem::with_id(
+        app,
+        SETTINGS,
+        "服务设置…",
+        true,
+        Some("CmdOrCtrl+Comma"),
+    )?)?;
+    menu.insert(&services, 1)?;
+    app.set_menu(menu)?;
+    #[cfg(target_os = "macos")]
+    crate::macos_shortcut::install(app);
+    Ok(())
+}
+
+fn service_menu(app: &AppHandle) -> Option<Submenu<tauri::Wry>> {
+    app.menu()?.get("services")?.as_submenu().cloned()
+}
+
+fn select(app: &AppHandle, id: &str) -> Result<(), String> {
+    let main = app.get_webview_window(MAIN_LABEL).ok_or("主窗口已关闭")?;
+    app.state::<Sessions>().switch(&main, id)?;
+    clear_highlight(app);
+    if let Some(menu) = service_menu(app) {
+        for provider in PROVIDERS.iter() {
+            if let Some(item) = menu
+                .get(&provider.id)
+                .and_then(|item| item.as_check_menuitem().cloned())
+            {
+                let _ = item.set_checked(provider.id == id);
+            }
+        }
+    }
+    if let Some(picker) = app.get_webview_window(PICKER) {
+        let _ = picker.hide();
+    }
+    main.show()
+        .and_then(|_| main.set_focus())
+        .map_err(|err| err.to_string())
+}
+
+fn local_navigation(app: &AppHandle, url: &url::Url) -> bool {
+    if tauri::is_dev() {
+        return app
+            .config()
+            .build
+            .dev_url
+            .as_ref()
+            .is_some_and(|entry| entry.origin() == url.origin());
+    }
+    matches!(
+        (url.scheme(), url.host_str()),
+        ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+    )
+}
+
+fn local_window(app: &AppHandle, picker: bool) -> tauri::Result<WebviewWindow> {
+    let label = if picker { PICKER } else { SETTINGS };
+    if let Some(window) = app.get_webview_window(label) {
+        return Ok(window);
+    }
+    let handle = app.clone();
+    let mut builder = WebviewWindowBuilder::new(
+        app,
+        label,
+        WebviewUrl::App(
+            if picker {
+                "index.html?picker=1"
+            } else {
+                "index.html"
+            }
+            .into(),
+        ),
+    )
+    .title(if picker {
+        "切换服务"
+    } else {
+        "DSQuick 设置"
+    })
+    .center()
+    .on_navigation(move |url| local_navigation(&handle, url))
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    if picker {
+        builder = builder
+            .inner_size(318.0, 250.0)
+            .visible(false)
+            .decorations(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .transparent(true)
+            .background_color(tauri::window::Color(0, 0, 0, 0))
+            .effects(
+                EffectsBuilder::new()
+                    .effect(Effect::HudWindow)
+                    .effect(Effect::Acrylic)
+                    .state(EffectState::Active)
+                    .radius(20.0)
+                    .build(),
+            );
+    } else {
+        builder = builder
+            .inner_size(426.0, 421.0)
+            .min_inner_size(350.0, 380.0);
+    }
+    let window = builder.build()?;
+    if picker {
+        #[cfg(target_os = "macos")]
+        {
+            if let Err(error) = crate::configure_macos_window(&window) {
+                eprintln!("DSQuick: 无法设置选择器圆角 ({error})");
+            }
+            if let Err(error) = crate::macos_glass::apply(&window) {
+                eprintln!("DSQuick: 无法设置选择器模糊 ({error})");
+            }
+        }
+        let handle = window.clone();
+        let app = app.clone();
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::Focused(false) = event {
+                clear_highlight(&app);
+                let _ = handle.hide();
+            }
+        });
+    }
+    Ok(window)
+}
+
+pub fn cycle(app: &AppHandle) -> tauri::Result<()> {
+    let picker = local_window(app, true)?;
+    let visible = picker.is_visible()?;
+    let state = app.state::<PickerState>();
+    let sessions = app.state::<Sessions>();
+    let active = sessions.active();
+    let order = sessions.order();
+    let highlighted = {
+        let mut current = state.0.lock().expect("picker lock");
+        let id = if visible {
+            current.as_ref().unwrap_or(&active)
+        } else {
+            &active
+        };
+        let start = order
+            .iter()
+            .position(|entry| entry == id)
+            .unwrap_or_default();
+        let next = order[(start + 1) % order.len()].clone();
+        *current = Some(next.clone());
+        (next, order)
+    };
+    if visible {
+        return app.emit_to(PICKER, "highlight-provider", highlighted);
+    }
+    if let Some(main) = app.get_webview_window(MAIN_LABEL) {
+        let position = main.outer_position()?;
+        let size = main.outer_size()?;
+        let picker_size = picker.outer_size()?;
+        picker.set_position(PhysicalPosition::new(
+            position.x + (size.width as i32 - picker_size.width as i32) / 2,
+            position.y + (size.height as i32 - picker_size.height as i32) / 2,
+        ))?;
+    }
+    let _ = app.emit_to(PICKER, "highlight-provider", highlighted);
+    picker.show()?;
+    picker.set_focus()
+}
+
+fn clear_highlight(app: &AppHandle) {
+    app.state::<PickerState>()
+        .0
+        .lock()
+        .expect("picker lock")
+        .take();
+}
+
+#[cfg(target_os = "macos")]
+pub fn cancel_keyboard_cycle(app: &AppHandle) {
+    clear_highlight(app);
+    if let Some(picker) = app.get_webview_window(PICKER) {
+        let _ = picker.hide();
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn settings_focused(app: &AppHandle) -> bool {
+    app.get_webview_window(SETTINGS)
+        .is_some_and(|window| window.is_focused().unwrap_or(false))
+}
+
+#[cfg(target_os = "macos")]
+pub fn finish_keyboard_cycle(app: &AppHandle) {
+    let current = app
+        .state::<PickerState>()
+        .0
+        .lock()
+        .expect("picker lock")
+        .take();
+    if let Some(id) = current {
+        if let Err(error) = select(app, &id) {
+            eprintln!("DSQuick: {error}");
+        }
+    }
+}
+
+#[tauri::command]
+pub fn highlight_provider(app: AppHandle, id: String) {
+    if providers::get(&id).is_some() {
+        let state = app.state::<PickerState>();
+        let mut current = state.0.lock().expect("picker lock");
+        if current.is_some() {
+            *current = Some(id);
+        }
+    }
+}
+
+pub fn on_menu(app: &AppHandle, event: MenuEvent) {
+    let result = match event.id().as_ref() {
+        CYCLE => cycle(app).map_err(|err| err.to_string()),
+        SETTINGS => local_window(app, false)
+            .and_then(|window| window.show().and_then(|_| window.set_focus()))
+            .map_err(|err| err.to_string()),
+        RELOAD => app
+            .get_webview_window(MAIN_LABEL)
+            .ok_or("主窗口已关闭".into())
+            .and_then(|main| main.reload().map_err(|err| err.to_string())),
+        BROWSER => {
+            let sessions = app.state::<Sessions>();
+            if let Some(url) = app
+                .get_webview_window(MAIN_LABEL)
+                .and_then(|main| main.url().ok())
+            {
+                sessions.remember(url);
+            }
+            let provider = providers::get(&sessions.active()).expect("active provider");
+            open::that_detached(sessions.target(provider).as_str()).map_err(|err| err.to_string())
+        }
+        id if providers::get(id).is_some() => select(app, id),
+        _ => return,
+    };
+    if let Err(error) = result {
+        eprintln!("DSQuick: {error}");
+    }
+}
+
+#[tauri::command]
+pub fn get_service_preferences(app: AppHandle) -> (String, String, String, bool, Vec<String>) {
+    let sessions = app.state::<Sessions>();
+    let launch = sessions.open_shortcut();
+    let registered = open_shortcut::is_registered(&app, &launch);
+    (
+        sessions.default_provider(),
+        sessions.shortcut(),
+        launch,
+        registered,
+        sessions.order(),
+    )
+}
+
+#[tauri::command]
+pub fn set_default_provider(app: AppHandle, id: String) -> Result<(), String> {
+    app.state::<Sessions>().set_default(id)
+}
+
+#[tauri::command]
+pub fn set_provider_order(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    let sessions = app.state::<Sessions>();
+    sessions.set_order(ids)?;
+    if let Some(menu) = service_menu(&app) {
+        let result = sessions
+            .order()
+            .iter()
+            .enumerate()
+            .try_for_each(|(index, id)| {
+                if let Some(item) = menu
+                    .get(id)
+                    .and_then(|item| item.as_check_menuitem().cloned())
+                {
+                    menu.remove(&item)?;
+                    menu.insert(&item, index)?;
+                }
+                Ok::<(), tauri::Error>(())
+            });
+        if let Err(error) = result {
+            eprintln!("DSQuick: 无法更新原生服务菜单 ({error})");
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_service_shortcut(app: AppHandle, shortcut: String) -> Result<(), String> {
+    if !providers::shortcut_valid(&shortcut) {
+        return Err("请同时按住 Ctrl、Option 或 Command 之一，再按字母、数字或空格。".into());
+    }
+    if [
+        "Ctrl+R", "Super+R", "Ctrl+Q", "Super+Q", "Ctrl+W", "Super+W",
+    ]
+    .contains(&shortcut.as_str())
+    {
+        return Err("此组合已被窗口操作使用。".into());
+    }
+    let sessions = app.state::<Sessions>();
+    if open_shortcut::same_combination(&shortcut, &sessions.open_shortcut()) {
+        return Err("切换和打开需要不同的快捷键。".into());
+    }
+    #[cfg(target_os = "macos")]
+    return sessions.set_shortcut(shortcut);
+
+    #[cfg(not(target_os = "macos"))]
+    let item = service_menu(&app)
+        .and_then(|menu| menu.get(CYCLE))
+        .and_then(|entry| entry.as_menuitem().cloned())
+        .ok_or("快捷切换菜单暂不可用")?;
+    #[cfg(not(target_os = "macos"))]
+    {
+        item.set_accelerator(Some(shortcut.clone()))
+            .map_err(|err| err.to_string())?;
+        if let Err(err) = sessions.set_shortcut(shortcut) {
+            let _ = item.set_accelerator(Some(sessions.shortcut()));
+            return Err(err);
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn open_provider(app: AppHandle, id: String) -> Result<(), String> {
+    select(&app, &id)
+}
+
+#[tauri::command]
+pub fn current_service(app: AppHandle) -> (String, Vec<String>) {
+    let sessions = app.state::<Sessions>();
+    let id = app
+        .state::<PickerState>()
+        .0
+        .lock()
+        .expect("picker lock")
+        .clone()
+        .unwrap_or_else(|| sessions.active());
+    (id, sessions.order())
+}
+
+#[tauri::command]
+pub fn close_service_picker(app: AppHandle) {
+    clear_highlight(&app);
+    if let Some(window) = app.get_webview_window(PICKER) {
+        let _ = window.hide();
+    }
+    if let Some(main) = app.get_webview_window(MAIN_LABEL) {
+        let _ = main.set_focus();
+    }
+}

@@ -1,5 +1,5 @@
 // @created 2026-11-03
-// @description 组装桌面窗口、磨砂材质与登录弹窗
+// @description 组装桌面窗口、磨砂材质与链接处理
 // @author yunhungo
 //! DeepSeek Glass — a native window around the public DeepSeek chat page.
 //!
@@ -8,6 +8,10 @@
 //! Rust adds the background softening script and popup handling for sign-in.
 
 mod config;
+mod desktop_links;
+mod open_shortcut;
+mod providers;
+mod service_menu;
 
 #[cfg(target_os = "linux")]
 mod linux_glass;
@@ -15,12 +19,15 @@ mod linux_glass;
 #[cfg(target_os = "macos")]
 mod macos_glass;
 
+#[cfg(target_os = "macos")]
+mod macos_shortcut;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use config::Settings;
 use tauri::{
     AppHandle, Manager, RunEvent, WindowEvent,
-    webview::{NewWindowResponse, WebviewWindow, WebviewWindowBuilder},
+    webview::{WebviewWindow, WebviewWindowBuilder},
 };
 use url::Url;
 
@@ -51,11 +58,13 @@ pub fn run() {
         use tauri_plugin_window_state::StateFlags;
 
         builder = builder
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
             .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
                 reveal(app);
             }))
             .plugin(
                 tauri_plugin_window_state::Builder::default()
+                    .with_denylist(&[service_menu::PICKER])
                     .with_state_flags(
                         StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED,
                     )
@@ -64,12 +73,28 @@ pub fn run() {
     }
 
     builder
+        .invoke_handler(tauri::generate_handler![
+            service_menu::get_service_preferences,
+            service_menu::set_default_provider,
+            service_menu::set_provider_order,
+            service_menu::set_service_shortcut,
+            open_shortcut::set_open_shortcut,
+            service_menu::open_provider,
+            service_menu::current_service,
+            service_menu::highlight_provider,
+            service_menu::close_service_picker,
+        ])
+        .on_menu_event(service_menu::on_menu)
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.manage(QuitFlag(AtomicBool::new(false)));
 
             let settings = Settings::load(app.handle());
+            let home = Url::parse(&settings.chat_url)?;
+            app.manage(providers::Sessions::load(app.handle(), home)?);
+            service_menu::install(app.handle())?;
             open_main(app.handle(), &settings)?;
+            open_shortcut::install(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -77,7 +102,19 @@ pub fn run() {
         .run(on_run_event);
 }
 
+fn remember_main(app: &AppHandle) {
+    if let Some(url) = app
+        .get_webview_window(MAIN_LABEL)
+        .and_then(|window| window.url().ok())
+    {
+        app.state::<providers::Sessions>().remember(url);
+    }
+}
+
 fn on_run_event(app: &AppHandle, event: RunEvent) {
+    if matches!(event, RunEvent::ExitRequested { .. }) {
+        remember_main(app);
+    }
     // ExitRequested is emitted before windows are torn down, so the close
     // handler can tell a real quit (Command+Q) from the red close button.
     #[cfg(target_os = "macos")]
@@ -108,11 +145,14 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
         .cloned()
         .ok_or("tauri.conf.json is missing the main window")?;
 
-    if let Err(error) = settings.apply_chat_url(&mut window_cfg) {
-        eprintln!("DeepSeek Glass: {error}. Using the URL from tauri.conf.json.");
-    }
+    let sessions = app.state::<providers::Sessions>();
+    let provider = providers::get(&sessions.active()).expect("default provider");
+    window_cfg.url = tauri::WebviewUrl::External(sessions.target(provider));
 
     let prelude = settings.prelude_script();
+    let links = desktop_links::DesktopLinks::new(&Url::parse(&settings.chat_url)?);
+    let links_script = links.script()?;
+    let link_app = app.clone();
     let script_path = if cfg!(debug_assertions) {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/glass.js")
     } else {
@@ -129,25 +169,29 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
 
         let main_thread =
             MainThreadMarker::new().ok_or("webview must be created on the main thread")?;
-        // DeepSeek enables its existing WebKit IME handling only for a Safari
-        // user-agent token. Preserve WebKit's actual OS/engine identity instead
-        // of replacing the UA or intercepting composition/keyboard events.
+        // DeepSeek needs the Safari token for IME. Google also checks the
+        // browser version before serving the AI Mode search interface.
         let configuration = unsafe { WKWebViewConfiguration::new(main_thread) };
-        let application_name =
-            NSString::from_str(concat!("DSQuick/", env!("CARGO_PKG_VERSION"), " Safari"));
+        let application_name = NSString::from_str(&webkit_user_agent_suffix());
         unsafe { configuration.setApplicationNameForUserAgent(Some(&application_name)) };
         window_builder.with_webview_configuration(configuration)
     };
     let window = window_builder
         .initialization_script(prelude)
         .initialization_script(glass_script)
+        .initialization_script(include_str!("../scripts/desktop-surfaces.js"))
+        .initialization_script(links_script)
         .on_navigation(navigation_allowed)
-        .on_new_window(|url, _features| {
-            if popup_allowed(&url) {
-                NewWindowResponse::Allow
-            } else {
-                NewWindowResponse::Deny
+        .on_page_load(|window, event| {
+            if event.event() == tauri::webview::PageLoadEvent::Finished {
+                window
+                    .state::<providers::Sessions>()
+                    .remember(event.url().clone());
             }
+        })
+        .on_new_window(move |url, _features| {
+            let active = link_app.state::<providers::Sessions>().active();
+            links.popup(&url, &active)
         })
         .on_document_title_changed(|window, title| {
             let trimmed = title.trim();
@@ -188,7 +232,37 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
 }
 
 #[cfg(target_os = "macos")]
-fn configure_macos_window(window: &WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
+fn webkit_user_agent_suffix() -> String {
+    use objc2_foundation::{NSBundle, NSString, ns_string};
+
+    let version = [
+        ns_string!("/Applications/Safari.app"),
+        ns_string!("/System/Applications/Safari.app"),
+    ]
+    .into_iter()
+    .find_map(|path| {
+        let bundle = NSBundle::bundleWithPath(path)?;
+        let version = bundle
+            .objectForInfoDictionaryKey(ns_string!("CFBundleShortVersionString"))?
+            .downcast::<NSString>()
+            .ok()?
+            .to_string();
+        version
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+            .then_some(version)
+    });
+    let app = concat!("DSQuick/", env!("CARGO_PKG_VERSION"));
+    match version {
+        Some(version) => format!("{app} Version/{version} Safari"),
+        None => format!("{app} Safari"),
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn configure_macos_window(
+    window: &WebviewWindow,
+) -> Result<(), Box<dyn std::error::Error>> {
     use objc2::{msg_send, runtime::AnyObject};
     // SAFETY: setup runs on the AppKit main thread and Tauri owns this NSWindow.
     unsafe {
@@ -213,18 +287,13 @@ fn navigation_allowed(url: &Url) -> bool {
     matches!(url.scheme(), "https" | "http" | "about" | "blob")
 }
 
-/// `window.open` / `target=_blank`. Sign-in popups (Google, Apple) need to
-/// stay inside a webview so they can post the session back to the chat page.
-fn popup_allowed(url: &Url) -> bool {
-    matches!(url.scheme(), "https" | "http" | "about" | "blob")
-}
-
 fn hide_instead_of_close(window: &WebviewWindow) {
     let app = window.app_handle().clone();
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
             let quitting = app.state::<QuitFlag>().0.load(Ordering::SeqCst);
             if !quitting {
+                remember_main(&app);
                 api.prevent_close();
                 if let Some(main) = app.get_webview_window(MAIN_LABEL) {
                     let _ = main.hide();
@@ -235,6 +304,8 @@ fn hide_instead_of_close(window: &WebviewWindow) {
 }
 
 fn reveal(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     let Some(window) = app.get_webview_window(MAIN_LABEL) else {
         return;
     };
@@ -253,8 +324,8 @@ mod tests {
         let google = Url::parse("https://accounts.google.com/o/oauth2/v2/auth").unwrap();
         let blank = Url::parse("about:blank").unwrap();
         assert!(navigation_allowed(&chat));
-        assert!(popup_allowed(&google));
-        assert!(popup_allowed(&blank));
+        assert!(navigation_allowed(&google));
+        assert!(navigation_allowed(&blank));
     }
 
     #[test]
@@ -263,7 +334,5 @@ mod tests {
         let script = Url::parse("javascript:alert(1)").unwrap();
         assert!(!navigation_allowed(&file));
         assert!(!navigation_allowed(&script));
-        assert!(!popup_allowed(&file));
-        assert!(!popup_allowed(&script));
     }
 }

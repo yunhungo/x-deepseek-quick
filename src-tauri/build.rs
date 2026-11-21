@@ -1,3 +1,18 @@
+// @created 2026-11-03
+// @description 生成桌面应用构建数据及本地窗口命令权限
+// @author yunhungo
 fn main() {
-    tauri_build::build()
+    let commands = tauri_build::AppManifest::new().commands(&[
+        "get_service_preferences",
+        "set_default_provider",
+        "set_provider_order",
+        "set_service_shortcut",
+        "set_open_shortcut",
+        "open_provider",
+        "current_service",
+        "highlight_provider",
+        "close_service_picker",
+    ]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
+        .expect("failed to build Tauri assets");
 }
