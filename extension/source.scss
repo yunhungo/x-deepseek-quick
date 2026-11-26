@@ -66,15 +66,16 @@
   opacity: var(--dsq-backdrop-opacity);
   transition: opacity var(--dsq-fade-duration) var(--dsq-fade-easing);
 }
-.floating[data-inactive='true'] {
+.floating:is([data-inactive='true'], [data-picking='true']) {
   --dsq-content-opacity: 0;
   --dsq-backdrop-opacity: 0;
-  --dsq-border: transparent;
-  --dsq-shadow: 0 0 0 transparent;
+  --dsq-border: #777;
+  --dsq-shadow: 0 0 0 1px #ffffff80;
   pointer-events: none;
   resize: none;
 }
 .floating[hidden],
+.reopen-rim[hidden],
 .reopen-control[hidden] {
   display: none;
 }
@@ -94,18 +95,35 @@
   }
 }
 
+.reopen-rim {
+  // Only the outline catches a click. The page stays interactive inside it.
+  --rim-size: 8px;
+  --rim-end: calc(100% - var(--rim-size));
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(evenodd,
+    0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    var(--rim-size) var(--rim-size),
+    var(--rim-end) var(--rim-size),
+    var(--rim-end) var(--rim-end),
+    var(--rim-size) var(--rim-end),
+    var(--rim-size) var(--rim-size)
+  );
+  pointer-events: auto;
+  cursor: pointer;
+}
+
 .reopen-control {
   --dock-bg: #fafafaf0;
   --dock-ink: #282828;
   --dock-border: #20202026;
   --dock-shadow: 0 4px 16px #0002;
-  position: fixed;
-  left: 10px;
-  bottom: 16px;
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
   display: grid;
   place-items: center;
-  padding: 0;
-  width: 35px;
+  padding: 0 9px;
   height: 32px;
   border: 1px solid var(--dock-border);
   border-radius: 10px;
@@ -115,7 +133,7 @@
   box-shadow: var(--dock-shadow);
   backdrop-filter: blur(16px);
   cursor: pointer;
-  z-index: 2147483646;
+  pointer-events: auto;
   user-select: none;
 }
 .reopen-control:focus-visible {

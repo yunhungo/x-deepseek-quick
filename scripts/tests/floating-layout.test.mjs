@@ -76,6 +76,7 @@ function layout({ saved, deferred = false, visual } = {}) {
     }
   }
   const root = new Element();
+  root.querySelectorAll = () => [];
   const context = {
     window: {
       addEventListener(type, handler) {

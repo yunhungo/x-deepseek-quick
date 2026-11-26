@@ -6,6 +6,12 @@
 (() => {
   if (globalThis.__dsquickSource) return;
   globalThis.__dsquickSource = true;
+  const panelURL = chrome.runtime.getURL('panel.html');
+  // Reloading the extension invalidates the old script but leaves its DOM in the tab.
+  for (const previous of document.documentElement.querySelectorAll(':scope > div[data-dsquick]')) {
+    const oldFrame = chrome.dom.openOrClosedShadowRoot(previous)?.querySelector('.floating > iframe');
+    if (oldFrame?.getAttribute('src')?.startsWith(`${panelURL}?`)) previous.remove();
+  }
   const host = document.createElement('div');
   host.dataset.dsquick = '';
   const shadow = host.attachShadow({ mode: 'closed' });
@@ -21,28 +27,45 @@
   frame.title = 'DSQuick';
   // Keep media queries independent of the last explicit panel theme.
   frame.style.setProperty('color-scheme', 'light dark', 'important');
-  box.append(frame);
+  const rim = document.createElement('div');
+  rim.className = 'reopen-rim';
+  rim.setAttribute('aria-hidden', 'true');
+  rim.hidden = true;
   const reopen = document.createElement('button');
   reopen.type = 'button';
   reopen.className = 'reopen-control';
-  reopen.textContent = 'DS';
+  reopen.textContent = 'DSQuick';
   reopen.title = '展开 DSQuick';
   reopen.setAttribute('aria-label', reopen.title);
   reopen.hidden = true;
-  reopen.onclick = () => {
+  function reopenPanel() {
     setInactive(false);
-    frame.focus();
+    frame.focus({ preventScroll: true });
+  }
+  // Focusing the panel must leave any selected source text available to the chat.
+  rim.onmousedown = reopen.onmousedown = (event) => {
+    if (event.button === 0) event.preventDefault();
   };
-  shadow.append(box, reopen);
+  rim.onclick = reopenPanel;
+  reopen.onclick = reopenPanel;
+  box.append(frame, rim, reopen);
+  shadow.append(box);
   let focusTimer;
   let switchService;
   let resumePanel = false;
   function setInactive(inactive) {
-    if (box.inert !== inactive) {
-      box.dataset.inactive = String(inactive);
-      box.inert = inactive;
-    }
-    reopen.hidden = box.hidden || !inactive;
+    if (!inactive) clearTimeout(focusTimer);
+    box.dataset.inactive = String(inactive);
+    syncInteraction();
+  }
+  function syncInteraction() {
+    const inactive = box.dataset.inactive === 'true';
+    box.dataset.picking = String(selecting);
+    box.inert = selecting;
+    frame.inert = inactive || selecting;
+    const hideRecovery = box.hidden || selecting || !inactive;
+    rim.hidden = hideRecovery;
+    reopen.hidden = hideRecovery;
   }
   function insidePanel(event) {
     return (
@@ -313,6 +336,7 @@
   function stop() {
     selecting = false;
     pointer = undefined;
+    syncInteraction();
     box.style.visibility = '';
     cancelAnimationFrame(raf);
     mark.remove();
@@ -367,7 +391,7 @@
     event.stopImmediatePropagation();
   }
   function move(event) {
-    pointer = { x: event.clientX, y: event.clientY };
+    pointer = { clientX: event.clientX, clientY: event.clientY };
     refresh();
   }
   function key(event) {
@@ -413,7 +437,7 @@
       if (selecting) cancelPick();
       switchService ??= attachServiceSwitcher(shadow, {
         onOpen() {
-          resumePanel = !box.hidden && !box.inert;
+          resumePanel = !box.hidden && !frame.inert;
           if (resumePanel) setInactive(true);
         },
         onClose(restoreFocus) {
@@ -426,10 +450,8 @@
     if (message.type === 'show-floating') {
       switchService?.close();
       if (!frame.getAttribute('src'))
-        frame.src = chrome.runtime.getURL(
-          `panel.html?floating=1&source=${message.tabId}`,
-        );
-      box.hidden = Boolean(message.toggle && !box.hidden && !box.inert);
+        frame.src = `${panelURL}?floating=1&source=${message.tabId}`;
+      box.hidden = Boolean(message.toggle && !box.hidden && !frame.inert);
       setInactive(false);
       if (!box.hidden) syncViewport();
     }
@@ -469,7 +491,8 @@
       switchService?.close();
       stop();
       selecting = true;
-      box.style.visibility = 'hidden';
+      if (document.activeElement === host) frame.blur();
+      syncInteraction();
       mark.hidden = true;
       shadow.append(mark, hint);
       window.addEventListener('pointermove', move, true);

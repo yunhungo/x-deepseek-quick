@@ -288,7 +288,7 @@ const sourceScript = await readFile(
   new URL('../../extension/source.js', import.meta.url),
   'utf8',
 );
-function sourceContext() {
+function sourceContext(previousHosts = []) {
   const listeners = new Map();
   let receive;
   class FakeElement {
@@ -330,13 +330,19 @@ function sourceContext() {
   };
   let focused = true;
   let hovered;
+  let hoverPoint;
+  let animationFrame;
   const sent = [];
   const document = {
     createElement: () => new FakeElement(),
     documentElement: new FakeElement(),
     hasFocus: () => focused,
-    elementFromPoint: () => hovered,
+    elementFromPoint(x, y) {
+      hoverPoint = [x, y];
+      return hovered;
+    },
   };
+  document.documentElement.querySelectorAll = () => previousHosts;
   document.documentElement.clientWidth = 1200;
   document.documentElement.clientHeight = 800;
   vm.runInNewContext(sourceScript, {
@@ -346,6 +352,7 @@ function sourceContext() {
     innerWidth: 1200,
     innerHeight: 800,
     chrome: {
+      dom: { openOrClosedShadowRoot: (host) => host.shadow },
       storage: { local: { get: async () => ({}), set: async () => {} } },
       runtime: {
         id: 'test-id',
@@ -362,7 +369,7 @@ function sourceContext() {
       observe() {}
     },
     cancelAnimationFrame() {},
-    requestAnimationFrame() {},
+    requestAnimationFrame(callback) { animationFrame = callback; },
     clearTimeout,
     setTimeout,
   });
@@ -377,11 +384,14 @@ function sourceContext() {
     host,
     box,
     frame: box.children[0],
-    reopen: host.shadow.children.find((item) => item.className === 'reopen-control'),
+    reopen: box.children.find((item) => item.className === 'reopen-control'),
+    rim: box.children.find((item) => item.className === 'reopen-rim'),
     sent,
     setHovered(value) {
       hovered = value;
     },
+    get hoverPoint() { return hoverPoint; },
+    draw() { animationFrame?.(); },
     message,
     setFocus(value) {
       focused = value;
@@ -391,6 +401,77 @@ function sourceContext() {
     },
   };
 }
+test('the floating frame stays visible and lets the page receive hit tests during selection', async () => {
+  const source = sourceContext();
+  source.message('show-floating');
+  source.dispatch('pointerdown', { clientX: 620, clientY: 180 });
+  assert.equal(source.box.hidden, false);
+  assert.equal(source.box.dataset.inactive, 'true');
+  assert.equal(source.frame.inert, true);
+  assert.equal(source.rim.hidden, false);
+  assert.equal(source.reopen.hidden, false);
+  for (const control of [source.rim, source.reopen]) {
+    let prevented = false;
+    control.onmousedown({ button: 0, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+  }
+  source.rim.onclick();
+  assert.equal(source.frame.inert, false);
+  assert.equal(source.rim.hidden, true);
+  source.message('pick');
+  assert.equal(source.box.dataset.picking, 'true');
+  assert.equal(source.box.inert, true);
+  assert.equal(source.box.style.visibility, '');
+  assert.equal(source.reopen.hidden, true);
+  assert.equal(source.rim.hidden, true);
+  source.setHovered({
+    tagName: 'P', closest: () => null,
+    getBoundingClientRect: () => ({ left: 32, top: 41, width: 170, height: 50 }),
+  });
+  source.dispatch('pointermove', { clientX: 45, clientY: 62 });
+  source.draw();
+  const mark = source.host.shadow.children.find(({ className }) => className === 'mark');
+  assert.equal(mark.hidden, false);
+  assert.deepEqual(source.hoverPoint, [45, 62]);
+  assert.equal(mark.style.left, '32px');
+  source.message('cancel-pick');
+  assert.equal(source.box.dataset.picking, 'false');
+  assert.equal(source.box.inert, false);
+});
+
+test('reopening the floating panel cancels a pending window blur', async () => {
+  const source = sourceContext();
+  source.message('show-floating');
+  source.dispatch('pointerdown', { clientX: 620, clientY: 180 });
+  source.setFocus(false);
+  source.dispatch('blur');
+  source.reopen.onclick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(source.box.dataset.inactive, 'false');
+  assert.equal(source.frame.inert, false);
+});
+
+test('fresh injection removes only floating panels left by a previous extension context', () => {
+  function hostWithFrame(url) {
+    return {
+      removed: false,
+      shadow: { querySelector: () => ({ getAttribute: () => url }) },
+      remove() { this.removed = true; },
+    };
+  }
+  const previous = hostWithFrame('chrome-extension://test-id/panel.html?floating=1&source=7');
+  const website = hostWithFrame('https://example.com/panel.html?floating=1&source=7');
+  const source = sourceContext([previous, website]);
+  assert.equal(previous.removed, true);
+  assert.equal(website.removed, false);
+  source.message('show-floating');
+  source.dispatch('pointerdown', { clientX: 620, clientY: 180 });
+  assert.equal(source.rim.hidden, false);
+  source.message('hide-floating');
+  assert.equal(source.box.hidden, true);
+  assert.equal(source.rim.hidden, true);
+  assert.equal(source.reopen.hidden, true);
+});
 test('Escape removes selection interceptors and selection can start again', async () => {
   const { listeners, message } = sourceContext();
   const baselinePointerListeners = listeners.get('pointerdown').size;
@@ -1104,28 +1185,29 @@ test('popup completion never reopens a side panel from the worker', async () => 
 });
 
 test('the collapsed panel releases mouse and keyboard until deliberately reopened', () => {
-  const { message, dispatch, box, host, reopen } = sourceContext();
+  const { message, dispatch, box, frame, host, reopen } = sourceContext();
   message('show-floating');
-  assert.equal(box.inert, false);
+  assert.equal(frame.inert, false);
   assert.equal(reopen.hidden, true);
   const outside = { target: {}, clientX: 600, clientY: 100 };
 
   dispatch('wheel', outside);
   dispatch('pointerdown', { ...outside, clientX: 1200 });
-  assert.equal(box.inert, false, 'scrollbar interaction leaves the open panel alone');
+  assert.equal(frame.inert, false, 'scrollbar interaction leaves the open panel alone');
 
   dispatch('pointerdown', outside);
-  assert.equal(box.inert, true);
+  assert.equal(frame.inert, true);
+  assert.equal(box.inert, false, 'the collapsed outline stays available');
   assert.equal(reopen.hidden, false);
   dispatch('pointerover', { target: host });
   dispatch('focusin', { target: host });
-  assert.equal(box.inert, true, 'passing over the dock does not cover the webpage again');
+  assert.equal(frame.inert, true, 'passing over the dock does not cover the webpage again');
 
   reopen.onclick();
-  assert.equal(box.inert, false);
+  assert.equal(frame.inert, false);
   dispatch('focusin', outside);
   message('show-floating', { toggle: true });
-  assert.equal(box.inert, false);
+  assert.equal(frame.inert, false);
   assert.equal(box.hidden, false, 'the shortcut restores a collapsed panel');
 
   message('hide-floating');
@@ -1148,27 +1230,27 @@ test('clicking a page control exits element capture and keeps the original click
   };
   context.dispatch('pointerdown', event);
   assert.equal(context.listeners.get('click').size, 0);
-  assert.equal(context.box.inert, true);
+  assert.equal(context.frame.inert, true);
   assert.equal(context.sent.at(-1).type, 'capture-cancelled');
 });
 
 test('nested iframe focus preserves the panel but app focus loss releases the page', async () => {
   const context = sourceContext();
-  const { message, dispatch, document, box, host } = context;
+  const { message, dispatch, document, frame, host } = context;
   message('show-floating');
   document.activeElement = host;
   dispatch('blur');
   await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal(box.inert, false);
+  assert.equal(frame.inert, false);
   context.setFocus(false);
   dispatch('blur');
   await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal(box.inert, true);
+  assert.equal(frame.inert, true);
   context.setFocus(true);
   dispatch('focus');
-  assert.equal(box.inert, true);
+  assert.equal(frame.inert, true);
   message('show-floating');
-  assert.equal(box.inert, false);
+  assert.equal(frame.inert, false);
   dispatch('pagehide');
 });
 
