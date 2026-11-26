@@ -34,3 +34,9 @@ test('selection returns only selected content, excludes drafts and bounds size',
     assert.equal(result, expected);
   }
 });
+test('a selection request bound to another URL fails before reading the document', () => {
+  assert.throws(() => vm.runInNewContext(
+    `(${readPageSelection.toString()})('https://example.com/previous', 12000)`,
+    { location: { href: 'https://example.com/current' } },
+  ), /来源网页已变化/);
+});

@@ -5,7 +5,7 @@
 -->
 # DSQuick
 
-DSQuick 是支持 macOS、Linux、Windows 和 Chrome 的 AI 网页启动器，提供独立的 DeepSeek 和豆包官网入口。账号和聊天由各官网处理。
+DSQuick 是支持 macOS、Linux、Windows 和 Chrome 的 AI 网页启动器，提供独立的 DeepSeek 和豆包官网入口。Chrome 扩展还提供可配置 API Key 的聊天工作台。
 
 桌面端在「服务」菜单中直接切换或打开设置。macOS 上按住 Ctrl 并按 M 循环选择，松开 Ctrl 打开所选服务。选择器也支持 Enter 确认、Esc 取消。可在设置中修改组合键和下次启动时的默认服务。切换或退出时会在本机记住各服务最后的对话链接，可用 Command/Ctrl+R 刷新当前网页。如果某个官网要求完整浏览器环境，可从「服务」菜单在默认浏览器中打开。
 
@@ -117,6 +117,16 @@ Command+Shift+D（Windows/Linux 为 Ctrl+Shift+D）按已保存模式打开当�
 从面板左上角选择服务，也可在网页上用 Ctrl+M 唤起中央选择器。DeepSeek 和豆包直接加载在悬浮窗或固定侧栏中。豆包工具栏提供官网入口，遇到登录或加载问题时可以从这里打开顶层官网。网页采集和附件功能由 DeepSeek 提供。
 
 豆包官网按钮按来源网页复用独立标签页。开启扩展设置中的官网链接恢复后，关闭豆包标签页也可恢复其最近会话链接。
+
+### 聊天工作台
+
+在扩展「设置 → 聊天入口」点击「添加聊天」。选择接口协议后，填写服务的 API Base URL 和 API Key。支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini API，也可使用 DeepSeek、火山方舟预设。地址支持 HTTPS 和本机 `http://localhost`、`http://127.0.0.1`。无鉴权的 Chat Completions 服务可留空 Key。可以从服务获取模型，也可以直接输入模型或方舟接入点 ID。聊天入口显示所选模型，图标默认使用 DSQuick，支持上传 PNG、JPG 或 WebP（最大 5 MB）。保存后可在同一行点击「编辑」。旧版已保存的 Key 会迁移为聊天入口。
+
+自定义聊天与 DeepSeek、豆包共用面板左上角菜单和 Ctrl+M 选择器。悬浮模式下，API 聊天的半透明底色会显示后方网页的模糊效果。设置列表支持拖拽排序，也可聚焦手柄后按 ↑ / ↓。每个入口使用自己的 Key 和会话记录，Key 保存在本机扩展数据库。首次获取模型或保存时，Chrome 会按所填地址请求访问权限。工具栏的打开图标可在独立标签页中继续使用该聊天入口。
+
+输入框下方可以切换模型和所支持的思考级别。聊天默认只使用对话内容。需要分析网页文字时，在来源网页选中文字，切到「快速回答」，在标题栏开启「网页选区」，再发送问题。每次读取都需要用户确认，来源网页发生导航后需从该网页重新打开工作台。[DeepSeek 思考级别](https://api-docs.deepseek.com/guides/thinking_mode/) · [火山方舟深度思考](https://docs.volcengine.com/docs/ark/deep-thinking?lang=zh)
+
+界面使用 assistant-ui 的会话列表、消息、Markdown 和输入组件。Vercel AI SDK 6 负责流式回复及工具审批。会话列表与输入区参考 DeepSeek 官方开源客户端，浏览器本地数据由扩展存储。独立的 AI Elements 组件库正在迁入 shadcn/ui，DeepSeek 开源客户端的整套实现与其自有模型工具相连。这里的网页权限由 Chrome `activeTab` 提供。[assistant-ui](https://www.assistant-ui.com/docs/primitives/composer) · [DeepSeek 开源客户端](https://github.com/deepseek-ai/chat-demo) · [AI Elements](https://elements.ai-sdk.dev/components/prompt-input) · [Chrome activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)
 
 ### 扩展快捷键
 

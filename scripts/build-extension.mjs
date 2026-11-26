@@ -4,12 +4,15 @@
  * @author yunhungo
  */
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { compile } from 'sass';
+import { build } from 'vite';
 const extensionRoot = new URL('../extension/', import.meta.url);
 const output = new URL('../extension/dist/', import.meta.url);
 await mkdir(new URL('icons/', output), { recursive: true });
 // Remove the retired debugger module from this fixed build output.
-await rm(new URL('accessibility.js', output), { force: true });
+await Promise.all(['accessibility.js', 'api-key-settings.js'].map((file) =>
+  rm(new URL(file, output), { force: true })));
 for (const file of [
   'manifest.json',
   'bootstrap.js',
@@ -17,6 +20,10 @@ for (const file of [
   'page-selection.js',
   'provider-sessions.js',
   'settings.js',
+  'workspace-service.js',
+  'workspace-settings.js',
+  'api-keys.js',
+  'model-catalog.js',
   'switcher.js',
   'plugin-notice.js',
   'panel.html',
@@ -48,9 +55,17 @@ export const extensionVersion = ${JSON.stringify(manifest.version)};
 await writeFile(new URL('settings.css', output),
   compile(new URL('../shared/provider-ui.scss', import.meta.url).pathname).css);
 const settings = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+const chatSettings = await readFile(new URL('chat-settings.html', extensionRoot), 'utf8');
 await writeFile(new URL('settings.html', output), settings
+  .replace('class="settings-page"', 'class="settings-page extension-settings"')
+  .replace('<h2 id="settings-title">默认服务</h2>', `<div class="settings-heading">
+        <h2 id="settings-title">聊天入口</h2>
+        <button id="add-chat" class="settings-text-button" type="button" aria-haspopup="dialog">＋ 添加聊天</button>
+      </div>`)
+  .replace('aria-labelledby="settings-title"></div>', 'aria-label="默认服务"></div>')
   .replace('/shared/provider-ui.scss', 'settings.css')
-  .replace('/src/main.ts', 'settings.js'));
+  .replace('/src/main.ts', 'settings.js')
+  .replace('</body>', `${chatSettings}\n  </body>`));
 await writeFile(new URL('switcher.html', output), settings
   .replace('/shared/provider-ui.scss', 'settings.css')
   .replace('/src/main.ts', 'switcher.js'));
@@ -92,4 +107,23 @@ for (const icon of new Set(JSON.parse(catalog).map(({ icon }) => icon))) {
 }
 await Promise.all(['qwen', 'google-ai', 'chatgpt'].map((icon) =>
   rm(new URL(`service-icons/${icon}.png`, output), { force: true })));
+await build({
+  root: fileURLToPath(extensionRoot),
+  configFile: false,
+  publicDir: false,
+  base: './',
+  build: {
+    outDir: fileURLToPath(output),
+    emptyOutDir: false,
+    target: 'chrome116',
+    rolldownOptions: {
+      input: fileURLToPath(new URL('workspace.html', extensionRoot)),
+      output: {
+        entryFileNames: 'workspace-assets/[name].js',
+        chunkFileNames: 'workspace-assets/[name].js',
+        assetFileNames: 'workspace-assets/[name][extname]',
+      },
+    },
+  },
+});
 console.log('Chrome extension: extension/dist');

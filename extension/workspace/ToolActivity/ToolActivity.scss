@@ -1,0 +1,9 @@
+/*
+ * @created 2026-11-24
+ * @description 在正文流中排列审批操作与状态
+ * @author yunhungo
+ */
+.tool-activity { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 7px 0; border-block: 1px solid var(--line); }
+.tool-activity > span, .tool-receipt { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.tool-activity .workspace-icon, .tool-receipt .workspace-icon { color: var(--accent-text); }
+.tool-actions { display: flex; align-items: center; gap: 6px; }

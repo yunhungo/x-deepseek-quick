@@ -10,13 +10,17 @@ import vm from 'node:vm';
 const panelOpening = await import('../../extension/panel-opening.js');
 const selection = await import('../../extension/page-selection.js');
 const authContract = await import('../../extension/auth-session.js');
+const { chatSettingsUrl, workspaceUrl } = await import('../../extension/workspace-service.js');
+const testChatId = 'workspace:3198104a-7d40-4915-b0a6-08036cb211d8';
+const { selectionKey } = await import('../../extension/provider-sessions.js');
 const workerSource = (
   await readFile(new URL('../../extension/worker.js', import.meta.url), 'utf8')
 )
   .replace(/^import[\s\S]*?from '\.\/auth-session\.js';\s*/m, '')
   .replace(/^import .*panel-opening.js';\s*/m, '')
   .replace(/^import .*page-selection.js';\s*/m, '')
-  .replace(/^import .*provider-(?:sessions|catalog|routes).js';\s*/gm, '');
+  .replace(/^import .*provider-(?:sessions|catalog|routes).js';\s*/gm, '')
+  .replace(/^import .*from '\.\/(?:api-keys|workspace-service)\.js';\s*/gm, '');
 const uploadSource = await readFile(
   new URL('../../extension/upload.js', import.meta.url),
   'utf8',
@@ -123,7 +127,10 @@ function worker(selectedText = '') {
     },
   };
   vm.runInNewContext(workerSource, {
-    createProviderSessions: () => ({}),
+    createProviderSessions: () => ({ sourceFor: async (id) => id }),
+    selectionKey,
+    getChat: async (id) => id === testChatId ? { id } : null,
+    chatSettingsUrl, workspaceUrl,
     providers: [],
     restorableUrl: () => null,
     chrome,
@@ -138,6 +145,17 @@ function worker(selectedText = '') {
     new Promise((resolve) => handlers.message(body, sender, resolve));
   return { calls, handlers, message, state, rules };
 }
+
+test('service switcher opens custom chat only for a trusted source and a known service', async () => {
+  const w = worker();
+  const sender = { id: 'test-id', frameId: 0, tab: { id: 7 } };
+  const result = await w.message({ type: 'apply-provider-switch', service: testChatId }, sender);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(w.state['service:7'], testChatId);
+  assert.equal((await w.message({ type: 'apply-provider-switch', service: 'unknown' }, sender)).ok, false);
+  assert.equal((await w.message({ type: 'apply-provider-switch', service: testChatId }, { ...sender, frameId: 1 })).ok, false);
+  assert.equal(w.state['service:7'], testChatId);
+});
 const panel = {
   id: 'test-id',
   url: 'chrome-extension://test-id/panel.html?source=7',
@@ -151,6 +169,24 @@ test('web page and DeepSeek frames cannot invoke privileged panel commands', asy
   );
   assert.equal(result.ok, false);
   assert.equal(context.calls.length, 0);
+});
+test('workspace opens independently and takes its opener from the trusted panel URL', async () => {
+  const context = worker();
+  const chat = { type: 'open-workspace', chat: testChatId, tabId: 99 };
+  const response = await context.message(chat, panel);
+  assert.equal(response.ok, true, response.error);
+  const [, opened] = context.calls.find(([type]) => type === 'create');
+  assert.equal(opened.url, `chrome-extension://test-id/${workspaceUrl(testChatId)}`);
+  assert.equal(opened.openerTabId, 7);
+  assert.equal(opened.windowId, 3);
+  const edited = await context.message({ ...chat, configure: true }, panel);
+  assert.equal(edited.ok, true);
+  assert.equal(context.calls.filter(([type]) => type === 'create').at(-1)[1].url,
+    `chrome-extension://test-id/${chatSettingsUrl(testChatId)}`);
+  const foreign = await context.message(chat, { id: 'test-id', url: 'https://chat.deepseek.com/' });
+  assert.equal(foreign.ok, false);
+  assert.equal((await context.message({ ...chat, chat: 'unknown' }, panel)).ok, false);
+  assert.equal(context.calls.filter(([type]) => type === 'create').length, 2);
 });
 test('embedding exceptions are limited to own initiator, DeepSeek and child documents', async () => {
   const context = worker();

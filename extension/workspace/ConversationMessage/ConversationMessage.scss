@@ -1,0 +1,12 @@
+/*
+ * @created 2026-11-24
+ * @description 沿同一正文列显示用户消息和 Markdown 回复
+ * @author yunhungo
+ */
+.conversation-message { min-inline-size: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.75; }
+.conversation-message :is(p, ul, ol, pre, blockquote) { margin: 0 0 .65em; }
+.conversation-message[data-role='user'] { justify-self: end; max-inline-size: min(85%, 60ch); padding: 9px 14px; border-radius: 15px; background: var(--sidebar); }
+.conversation-message .user-text { margin: 0; white-space: pre-wrap; }
+.conversation-message :is(ul, ol) { padding-inline-start: 1.4em; }
+.conversation-message pre { overflow: auto; background: var(--sidebar); padding: 10px; border-radius: var(--radius-control); }
+.conversation-message a { color: var(--accent-text); text-underline-offset: .18em; }

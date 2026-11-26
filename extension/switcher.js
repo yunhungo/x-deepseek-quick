@@ -5,6 +5,7 @@
  */
 import { providers } from './provider-catalog.js';
 import { mountServicePicker } from './provider-ui.js';
+import { listChats, watchChats } from './api-keys.js';
 
 const settings = document.querySelector('.settings-shell');
 const dialog = document.querySelector('.picker-dialog');
@@ -16,14 +17,27 @@ document.body.dataset.surface = 'browser';
 
 let hostOrigin;
 let held = [];
-const picker = mountServicePicker(dialog, providers, {
+let { providerOrder } = await chrome.storage.local.get('providerOrder');
+let services = [...providers, ...await listChats().catch(() => [])];
+const picker = mountServicePicker(dialog, services, {
   onConfirm: (id) => parent.postMessage({ type: 'dsquick-picker-confirm', id }, hostOrigin),
   onClose: () => parent.postMessage({ type: 'dsquick-picker-close' }, hostOrigin),
 });
-const { providerOrder } = await chrome.storage.local.get('providerOrder');
 picker.setOrder(providerOrder);
+let generation = 0;
+watchChats(async () => {
+  const current = ++generation;
+  const chats = await listChats().catch(() => null);
+  if (!chats || current !== generation) return;
+  services = [...providers, ...chats];
+  picker.setProviders(services, providerOrder);
+  publishRows();
+});
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.providerOrder) picker.setOrder(changes.providerOrder.newValue);
+  if (area === 'local' && changes.providerOrder) {
+    providerOrder = changes.providerOrder.newValue;
+    picker.setOrder(providerOrder);
+  }
 });
 window.addEventListener('message', (event) => {
   if (event.source !== parent || !/^https?:\/\//.test(event.origin)) return;
@@ -47,4 +61,7 @@ window.addEventListener('keyup', (event) => {
   void picker.confirm();
 });
 
-parent.postMessage({ type: 'dsquick-picker-ready', rows: providers.length }, '*');
+function publishRows() {
+  parent.postMessage({ type: 'dsquick-picker-ready', rows: services.length }, '*');
+}
+publishRows();

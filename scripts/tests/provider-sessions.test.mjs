@@ -78,6 +78,10 @@ test('the extension and desktop catalog contains exactly the two independently e
     .find(([directive]) => directive === 'frame-src');
   assert.deepEqual(framePolicy, [
     'frame-src',
+    "'self'",
     ...providers.map(({ home }) => new URL(home).origin),
   ]);
+  const accessible = manifest.web_accessible_resources.flatMap(({ resources }) => resources);
+  assert.ok(accessible.includes('workspace.html'));
+  assert.ok(!accessible.some((resource) => resource.startsWith('workspace-assets/')));
 });

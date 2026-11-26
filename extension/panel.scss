@@ -162,6 +162,10 @@ iframe {
 html[data-mode='floating'] main {
   background: transparent;
 }
+// Matching the iframe color scheme keeps Chromium's canvas transparent.
+html[data-mode='floating']:has(main > iframe[data-chat-profile]:not([hidden])) {
+  color-scheme: light dark;
+}
 iframe[hidden] {
   display: none;
 }
@@ -190,6 +194,22 @@ iframe[hidden] {
 }
 .icon-button[hidden] {
   display: none;
+}
+#workspace-actions,
+#workspace-actions > :not([hidden]) {
+  display: contents;
+}
+.workspace-page .workspace-icon {
+  width: 18px;
+  height: 18px;
+}
+.workspace-page[aria-pressed='true'] {
+  background: var(--hover);
+  color: var(--service-focus);
+}
+.workspace-page:disabled {
+  opacity: .55;
+  cursor: default;
 }
 #toolbar {
   gap: 3px;

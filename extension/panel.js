@@ -10,9 +10,11 @@ import {
   saveAppearance,
   resolveScheme,
 } from './appearance.js';
-import { providers } from './provider-catalog.js';
+import { extensionVersion, providers } from './provider-catalog.js';
 import { mountServiceMenu } from './provider-ui.js';
 import { providerName, restorableUrl } from './provider-routes.js';
+import { workspaceUrl, isChatId } from './workspace-service.js';
+import { listChats, watchChats } from './api-keys.js';
 
 const floating = new URLSearchParams(location.search).has('floating');
 document.documentElement.dataset.mode = floating ? 'floating' : 'fixed';
@@ -67,34 +69,74 @@ const routeKey = `route:${sourceTab}`;
 const serviceKey = `service:${sourceTab}`;
 const providerChat = document.querySelector('#provider-chat');
 const openWebChat = document.querySelector('#open-web-chat');
-const [settings, session] = await Promise.all([
+const frames = new Map();
+const chatContainer = document.querySelector('main');
+const workspaceActions = document.querySelector('#workspace-actions');
+const workspaceTab = document.querySelector('#workspace-tab');
+const [settings, session, profiles] = await Promise.all([
   chrome.storage.local.get(['theme', 'defaultProvider', 'providerOrder']),
   chrome.storage.session.get([routeKey, serviceKey]),
+  listChats().catch(() => []),
 ]);
+let services = [...providers, ...profiles];
 let providerOrder = settings.providerOrder;
 const deepseek = providers[0];
 let service = [session[serviceKey], settings.defaultProvider]
-  .find((value) => providers.some(({ id }) => id === value)) ?? deepseek.id;
+  .find((value) => services.some(({ id }) => id === value)) ?? deepseek.id;
 let loaded = false;
 let switching = false;
 
 const serviceMenu = mountServiceMenu(
   document.querySelector('#service'),
   document.querySelector('#service-menu'),
-  providers,
+  services,
   {
     onSelect: (id) => act(() => selectService(id)),
     onSettings: () => act(() => chrome.runtime.openOptionsPage()),
   },
 );
 serviceMenu.setOrder(providerOrder);
+let profileGeneration = 0;
+watchChats(async () => {
+  const generation = ++profileGeneration;
+  const chats = await listChats().catch(() => null);
+  if (!chats || generation !== profileGeneration) return;
+  services = [...providers, ...chats];
+  serviceMenu.setProviders(services, providerOrder);
+  renderService();
+});
+
+function showWorkspace(profile) {
+  let frame = frames.get(profile.id);
+  if (!frame) {
+    const actions = document.createElement('div');
+    actions.dataset.chatActions = profile.id;
+    workspaceActions.append(actions);
+    frame = document.createElement('iframe');
+    frame.dataset.chatProfile = profile.id;
+    frame.src = workspaceUrl(profile.id);
+    frames.set(profile.id, frame);
+    chatContainer.append(frame);
+  }
+  frame.title = profile.name;
+  frame.hidden = false;
+  workspaceTab.title = `在标签页打开${profile.name}`;
+  workspaceTab.setAttribute('aria-label', workspaceTab.title);
+}
 
 function renderService() {
   const provider = providers.find(({ id }) => id === service);
+  const deepseekSelected = service === deepseek.id;
+  const profile = isChatId(service) && services.find(({ id }) => id === service);
+  const inWorkspace = Boolean(profile);
   serviceMenu.select(service);
-  chat.hidden = service !== deepseek.id;
-  providerChat.hidden = !chat.hidden;
+  chat.hidden = inWorkspace || !deepseekSelected;
+  providerChat.hidden = inWorkspace || deepseekSelected;
   openWebChat.hidden = providerChat.hidden;
+  for (const [id, frame] of frames) frame.hidden = id !== service;
+  workspaceTab.hidden = !inWorkspace;
+  if (profile) showWorkspace(profile);
+  for (const actions of workspaceActions.children) actions.hidden = actions.dataset.chatActions !== service;
   if (!providerChat.hidden) {
     if (!providerChat.getAttribute('src')) providerChat.src = provider.home;
     openWebChat.title = `在官网打开${providerName(provider)}`;
@@ -113,8 +155,21 @@ async function loadDeepSeek() {
   loaded = true;
 }
 
+async function openWorkspace(configure = false) {
+  if (chrome.runtime.getManifest().version !== extensionVersion) {
+    await chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
+    return;
+  }
+  try {
+    await request('open-workspace', { chat: service, configure });
+  } catch (error) {
+    if (error.message !== '未知操作') throw error;
+    notify('请重新加载 DSQuick 扩展后再试。');
+  }
+}
+
 async function selectService(id) {
-  if (switching || id === service || !providers.some((entry) => entry.id === id)) return;
+  if (switching || id === service || !services.some((entry) => entry.id === id)) return;
   switching = true;
   try {
     if (id === deepseek.id) await loadDeepSeek();
@@ -128,6 +183,11 @@ async function selectService(id) {
 }
 
 openWebChat.onclick = () => act(() => request('open-provider', { service }));
+workspaceTab.onclick = () => act(() => openWorkspace());
+window.addEventListener('message', (event) => {
+  if (event.source === frames.get(service)?.contentWindow && event.origin === location.origin &&
+      event.data?.type === 'dsquick-workspace-configure') act(() => openWorkspace(true));
+});
 renderService();
 const labels = THEME_LABELS;
 theme = normalizeTheme(settings.theme);
@@ -435,7 +495,7 @@ async function consumeCapture(task) {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes[serviceKey] && !switching) {
     const id = changes[serviceKey].newValue;
-    if (providers.some((entry) => entry.id === id) && id !== service) {
+    if (services.some((entry) => entry.id === id) && id !== service) {
       cancelSelection();
       service = id;
       renderService();

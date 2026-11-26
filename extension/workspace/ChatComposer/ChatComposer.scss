@@ -1,0 +1,19 @@
+/*
+ * @created 2026-11-24
+ * @description 消息输入框和紧凑的模型、思考及状态操作区
+ * @author yunhungo
+ */
+.chat-composer { max-inline-size: var(--reading-width); margin-inline: auto; display: grid; min-width: 0; padding: 8px 9px; border: 1px solid var(--line); border-radius: 16px; background: var(--canvas); }
+.chat-composer:focus-within { border-color: var(--accent); }
+.chat-composer textarea { inline-size: 100%; min-height: 45px; max-height: min(26vh, 175px); padding: 7px 8px; border: 0; outline: none; background: transparent; resize: none; font-size: 15px; }
+.composer-toolbar, .composer-actions { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.composer-actions { margin-inline-start: auto; }
+.composer-actions > button:not(.model-menu-trigger) { flex: 0 0 auto; }
+.composer-status { padding-inline-start: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.composer-connect { color: var(--accent-text); background: var(--selected); border: 0; font-weight: 650; }
+.composer-stop { color: var(--accent-text); background: var(--selected); }
+.composer-send:disabled { background: var(--hover); color: var(--muted); opacity: 1; }
+@media (max-width: 460px) {
+  .composer-status { position: absolute; inset-inline-end: var(--reading-gutter); inset-block-end: calc(100% + 4px); background: var(--canvas); }
+  .composer-shell { position: relative; }
+}

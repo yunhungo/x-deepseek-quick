@@ -1,0 +1,64 @@
+<!--
+ @created 2026-11-26
+ @description 扩展设置中添加聊天、获取模型和编辑凭据的对话框
+ @author yunhungo
+-->
+<dialog id="chat-settings" aria-labelledby="chat-settings-title">
+  <form>
+    <fieldset class="chat-settings-fields">
+      <header class="chat-dialog-heading">
+        <h2 id="chat-settings-title">添加聊天</h2>
+        <button id="workspace-icon-reset" type="button" class="settings-text-button" hidden>恢复图标</button>
+        <button id="workspace-icon-button" type="button" title="更换图标" aria-label="更换聊天图标">
+          <img width="24" height="24" alt="" draggable="false" />
+        </button>
+        <input id="workspace-icon-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+      </header>
+      <div class="chat-settings-field">
+        <label for="chat-api-provider">接口协议</label>
+        <div class="chat-settings-select">
+          <select id="chat-api-provider" name="provider" autofocus>
+            <optgroup label="接口协议">
+              <option value="custom">OpenAI Chat Completions</option>
+              <option value="openai">OpenAI Responses</option>
+              <option value="anthropic">Anthropic Messages</option>
+              <option value="google">Gemini API</option>
+            </optgroup>
+            <optgroup label="快捷预设">
+              <option value="deepseek">DeepSeek</option>
+              <option value="doubao">火山方舟</option>
+            </optgroup>
+          </select>
+        </div>
+      </div>
+      <div class="chat-settings-field" id="chat-api-address-field">
+        <label for="chat-api-address">API Base URL</label>
+        <input id="chat-api-address" name="baseURL" type="url" inputmode="url" maxlength="1024"
+          placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="chat-settings-field">
+        <label for="chat-api-key">API Key <span id="chat-key-optional">选填</span></label>
+        <input id="chat-api-key" name="secret" type="password" maxlength="512" autocomplete="new-password" spellcheck="false" />
+      </div>
+      <div class="chat-settings-field">
+        <div class="chat-field-heading">
+          <label id="pick-model-label" for="chat-model-picker" hidden>模型</label>
+          <label id="manual-model-label" for="chat-model-id">模型 ID</label>
+          <div class="chat-model-actions">
+            <button type="button" id="toggle-manual-model" class="settings-text-button" hidden>手动输入</button>
+            <button type="button" id="get-models" class="settings-text-button">获取模型</button>
+          </div>
+        </div>
+        <div class="chat-settings-select" hidden>
+          <select id="chat-model-picker" name="pickedModel" required disabled></select>
+        </div>
+        <input id="chat-model-id" name="model" type="text" maxlength="200" autocomplete="off" spellcheck="false" required />
+      </div>
+      <p class="settings-field-error" role="alert"></p>
+      <footer class="chat-settings-actions">
+        <button type="button" class="settings-text-button api-key-cancel">取消</button>
+        <button type="submit" class="settings-text-button api-key-save">保存聊天</button>
+      </footer>
+    </fieldset>
+  </form>
+</dialog>

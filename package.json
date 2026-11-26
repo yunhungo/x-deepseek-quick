@@ -19,15 +19,30 @@
     "test": "node --test scripts/tests/*.test.mjs",
     "test:adapter": "node --test scripts/tests/glass-policy.test.mjs",
     "package:mac": "tauri bundle --bundles app && python3 -B scripts/package-macos.py",
-    "build:extension": "node scripts/build-extension.mjs"
+    "build:extension": "tsc -p tsconfig.workspace.json && node scripts/build-extension.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
+    "@types/chrome": "^0.3.7",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "sass": "^1.108.1",
     "typescript": "~6.0.3",
     "vite": "^8.0.16"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.5"
+    "@ai-sdk/anthropic": "3.0.143",
+    "@ai-sdk/google": "3.0.150",
+    "@ai-sdk/openai": "3.0.145",
+    "@ai-sdk/openai-compatible": "2.0.94",
+    "@ai-sdk/react": "3.0.339",
+    "@assistant-ui/react": "0.15.38",
+    "@assistant-ui/react-markdown": "0.14.26",
+    "@radix-ui/react-dropdown-menu": "2.2.1",
+    "@tauri-apps/api": "^2.12.5",
+    "ai": "6.0.336",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
   }
 }

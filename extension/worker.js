@@ -14,6 +14,8 @@ import { readPageSelection } from './page-selection.js';
 import { createProviderSessions, selectionKey } from './provider-sessions.js';
 import { providers } from './provider-catalog.js';
 import { restorableUrl } from './provider-routes.js';
+import { getChat } from './api-keys.js';
+import { chatSettingsUrl, workspaceUrl } from './workspace-service.js';
 
 const providerSessions = createProviderSessions(chrome, providers, restorableUrl);
 
@@ -318,7 +320,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         throw new Error('无效的切换来源');
       const source = await providerSessions.sourceFor(sender.tab.id);
       const provider = providers.find(({ id }) => id === message.service);
-      if (!provider) throw new Error('无效的服务');
+      if (!provider && !await getChat(message.service)) throw new Error('无效的服务');
       const key = selectionKey(source);
       const tab = await chrome.tabs.get(source);
       if (source !== sender.tab.id) {
@@ -414,6 +416,19 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     const tabId = controls
       ? message.tabId
       : Number(new URL(sender.url).searchParams.get('source'));
+    if (message.type === 'open-workspace') {
+      const source = Number.isInteger(tabId) && tabId > 0
+        ? await chrome.tabs.get(tabId).catch(() => null)
+        : null;
+      const profile = trustedPanel(sender) ? await getChat(message.chat) : null;
+      if (!profile) throw new Error('找不到聊天入口。');
+      const path = message.configure === true ? chatSettingsUrl(profile.id) : workspaceUrl(profile.id);
+      await chrome.tabs.create({
+        url: chrome.runtime.getURL(path),
+        ...(/^https?:/.test(source?.url ?? '') ? { openerTabId: tabId, windowId: source.windowId } : {}),
+      });
+      return {};
+    }
     if (!Number.isInteger(tabId) || tabId <= 0)
       throw new Error('请在目标网页点击 DSQuick 图标');
     const tab = await chrome.tabs.get(tabId);

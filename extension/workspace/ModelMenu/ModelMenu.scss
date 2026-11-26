@@ -1,0 +1,58 @@
+/*
+ * @created 2026-11-24
+ * @description 输入区的文字菜单和展开后的选择列表
+ * @author yunhungo
+ */
+.model-menu-trigger {
+  justify-content: flex-end;
+  min-inline-size: 0;
+  padding-inline: 4px 1px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+.model-menu-trigger:hover:enabled, .model-menu-trigger[data-state='open'] {
+  background: transparent;
+  color: var(--ink);
+}
+.model-menu-current { overflow: hidden; text-overflow: ellipsis; }
+.model-menu-effort { flex: 0 0 auto; }
+.model-menu-effort::before { content: '·'; margin-inline-end: 6px; color: var(--muted); }
+.model-menu-trigger > .workspace-icon { inline-size: 14px; block-size: 14px; }
+.model-menu {
+  z-index: 20;
+  inline-size: min(245px, calc(100vw - 24px));
+  max-block-size: var(--radix-dropdown-menu-content-available-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--canvas);
+  box-shadow: var(--shadow);
+  outline: none;
+  user-select: none;
+}
+.model-menu-label { padding: 6px 8px 3px; color: var(--muted); font-size: 12px; }
+.model-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 32px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.model-menu-item > span:first-child { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-menu-item[data-highlighted] { background: var(--hover); outline: none; }
+.model-menu-item[data-state='checked'] { color: var(--accent-text); }
+.model-menu-item .workspace-icon { inline-size: 15px; block-size: 15px; }
+.model-menu-separator { margin: 4px 4px 1px; border-block-start: 1px solid var(--line); }
+@media (max-width: 460px) {
+  .model-menu-trigger { font-size: 12px; }
+}
+@media (pointer: coarse) {
+  .model-menu-trigger, .model-menu-item { min-block-size: 40px; }
+}

@@ -21,8 +21,13 @@ function identity(provider, showIcon = true) {
   icon.alt = '';
   icon.draggable = false;
   icon.addEventListener('error', () => { icon.hidden = true; }, { once: true });
-  icon.src = `/service-icons/${provider.icon}.png`;
+  icon.src = provider.iconSrc ?? `/service-icons/${provider.icon}.png`;
   return [icon, copy];
+}
+
+function updateIdentity(button, provider, showIcon = true) {
+  button.querySelectorAll('.service-mark, .service-copy').forEach((node) => node.remove());
+  button.prepend(...identity(provider, showIcon));
 }
 
 export function orderById(entries, order) {
@@ -39,8 +44,9 @@ export function orderById(entries, order) {
 }
 
 export function mountServiceMenu(trigger, menu, providers, { onSelect, onSettings }) {
+  let catalog = new Map(providers.map((provider) => [provider.id, provider]));
   let selected = providers[0].id;
-  const items = providers.map((provider) => {
+  function createItem(provider) {
     const button = element('button', 'service-option');
     button.type = 'button';
     button.setAttribute('role', 'menuitemradio');
@@ -52,7 +58,8 @@ export function mountServiceMenu(trigger, menu, providers, { onSelect, onSetting
       onSelect(provider.id);
     });
     return { id: provider.id, button };
-  });
+  }
+  let items = providers.map(createItem);
   const settings = element('button', 'service-option service-settings', '设置');
   settings.type = 'button';
   settings.setAttribute('role', 'menuitem');
@@ -111,7 +118,7 @@ export function mountServiceMenu(trigger, menu, providers, { onSelect, onSetting
   window.addEventListener('blur', () => close());
 
   function select(id) {
-    const provider = providers.find((entry) => entry.id === id) ?? providers[0];
+    const provider = catalog.get(id) ?? catalog.values().next().value;
     selected = provider.id;
     const chevron = element('span', 'service-chevron');
     chevron.setAttribute('aria-hidden', 'true');
@@ -119,10 +126,28 @@ export function mountServiceMenu(trigger, menu, providers, { onSelect, onSetting
     trigger.setAttribute('aria-label', `切换服务，当前 ${providerName(provider)}`);
     items.forEach((item) => item.button.setAttribute('aria-checked', String(item.id === selected)));
   }
-  return { select, setOrder };
+  return {
+    select,
+    setOrder,
+    setProviders(next, order) {
+      const focused = items.find(({ button }) => button === document.activeElement);
+      catalog = new Map(next.map((provider) => [provider.id, provider]));
+      for (const item of items) if (!catalog.has(item.id)) item.button.remove();
+      items = next.map((provider) => {
+        const item = items.find(({ id }) => id === provider.id);
+        if (!item) return createItem(provider);
+        updateIdentity(item.button, provider);
+        return item;
+      });
+      setOrder(order);
+      select(selected);
+      if (!menu.hidden && focused && !catalog.has(focused.id))
+        items.find(({ id }) => id === selected).button.focus();
+    },
+  };
 }
 
-export function mountServiceSettings(root, providers, { value, save, order, saveOrder, open }) {
+export function mountServiceSettings(root, providers, { value, save, order, saveOrder, open, edit = undefined, showIcons = false }) {
   const status = root.querySelector('[role="status"]');
   const list = root.querySelector('#settings-services');
   const entries = providers.map((provider) => {
@@ -138,7 +163,7 @@ export function mountServiceSettings(root, providers, { value, save, order, save
     handle.title = '拖拽排序，或按 ↑ ↓';
     handle.setAttribute('aria-label', `调整 ${providerName(provider)} 的顺序`);
     handle.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown');
-    button.append(...identity(provider, false), check);
+    button.append(...identity(provider, showIcons), check);
     row.append(handle, button);
     if (open) {
       const launch = element('button', 'settings-launch', '打开');
@@ -153,6 +178,15 @@ export function mountServiceSettings(root, providers, { value, save, order, save
         }
       };
       row.append(launch);
+    }
+    if (edit && provider.managed) {
+      const editButton = element('button', 'settings-launch', '编辑');
+      editButton.type = 'button';
+      editButton.setAttribute('aria-label', `编辑 ${providerName(provider)}`);
+      editButton.setAttribute('aria-haspopup', 'dialog');
+      editButton.dataset.editChat = provider.id;
+      editButton.onclick = () => edit(provider, editButton);
+      row.append(editButton);
     }
     return { button, handle, row, id: provider.id };
   });
@@ -271,6 +305,7 @@ export function mountServiceSettings(root, providers, { value, save, order, save
     };
   }
   render();
+
 }
 
 /** @param {{ onConfirm: (id: string) => unknown, onClose: () => unknown, onHighlight?: (id: string) => void }} actions */
@@ -279,7 +314,7 @@ export function mountServicePicker(root, providers, { onConfirm, onClose, onHigh
   const status = root.querySelector('[role="status"]');
   let current = 0;
   let working = false;
-  const entries = providers.map((provider) => {
+  function createItem(provider) {
     const button = element('button', 'service-option');
     button.type = 'button';
     const selected = element('span', 'service-check', '↵');
@@ -288,7 +323,8 @@ export function mountServicePicker(root, providers, { onConfirm, onClose, onHigh
     button.onfocus = () => highlight(ordered.findIndex(({ id }) => id === provider.id), false);
     button.onclick = () => confirm(provider.id);
     return { id: provider.id, button };
-  });
+  }
+  let entries = providers.map(createItem);
   let ordered = entries;
   list.append(...ordered.map(({ button }) => button));
 
@@ -328,6 +364,21 @@ export function mountServicePicker(root, providers, { onConfirm, onClose, onHigh
   }
 
   return {
+    setProviders(next, order) {
+      const selected = ordered[current]?.id;
+      const focus = list.contains(document.activeElement);
+      const ids = new Set(next.map(({ id }) => id));
+      for (const entry of entries) if (!ids.has(entry.id)) entry.button.remove();
+      entries = next.map((provider) => {
+        const entry = entries.find(({ id }) => id === provider.id);
+        if (!entry) return createItem(provider);
+        updateIdentity(entry.button, provider);
+        return entry;
+      });
+      ordered = orderById(entries, order);
+      list.append(...ordered.map(({ button }) => button));
+      highlight(Math.max(0, ordered.findIndex(({ id }) => id === selected)), focus);
+    },
     setOrder(order) {
       const selected = ordered[current];
       const focus = list.contains(document.activeElement);

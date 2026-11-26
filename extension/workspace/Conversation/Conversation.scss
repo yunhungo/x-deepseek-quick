@@ -1,0 +1,21 @@
+/*
+ * @created 2026-11-24
+ * @description 对话主区的平面排版、阅读宽度及滚动布局
+ * @author yunhungo
+ */
+.conversation { min-inline-size: 0; min-block-size: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.conversation:has(.conversation-empty) { grid-template-rows: auto minmax(0, 1fr) auto minmax(12px, .72fr); }
+:root[data-embedded='true'] .conversation { grid-template-rows: auto minmax(0, 1fr) auto; }
+.conversation-bar { min-block-size: 55px; padding: 7px clamp(12px, 2.5vw, 28px); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.conversation-source { margin-inline-start: auto; color: var(--muted); font-size: 12px; }
+.conversation-source[aria-pressed='true'] { background: var(--selected); color: var(--accent-text); }
+.conversation-feed { min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.conversation-feed:has(.conversation-empty) { display: grid; align-content: end; }
+:root[data-embedded='true'] .conversation-feed:has(.conversation-empty) { align-content: center; }
+.conversation-empty { text-align: center; padding: 14px var(--reading-gutter) 21px; }
+.conversation-empty h1 { font-size: clamp(23px, 3vw, 33px); font-weight: 650; letter-spacing: -.035em; }
+.conversation-transcript { display: grid; gap: 22px; max-inline-size: calc(var(--reading-width) + 2 * var(--reading-gutter)); margin-inline: auto; padding: 16px var(--reading-gutter) 25px; }
+.conversation-transcript:empty { display: none; }
+.conversation-error { color: var(--error); padding-block: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.conversation-error button { color: inherit; text-decoration: underline; }
+.composer-shell { padding: 8px var(--reading-gutter) max(14px, env(safe-area-inset-bottom)); }

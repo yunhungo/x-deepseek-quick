@@ -1,14 +1,15 @@
 /**
  * @created 2026-11-18
- * @description 保存 Chrome 扩展的默认聊天服务
+ * @description 配置 Chrome 扩展的聊天入口、默认服务与顺序
  * @author yunhungo
  */
 import { providers } from './provider-catalog.js';
 import { mountServiceSettings } from './provider-ui.js';
 import { applyAppearance } from './appearance.js';
+import { listChats, watchChats } from './api-keys.js';
+import { mountWorkspaceSettings } from './workspace-settings.js';
 
-const { defaultProvider, theme, providerOrder } =
-  await chrome.storage.local.get(['defaultProvider', 'theme', 'providerOrder']);
+const { theme } = await chrome.storage.local.get('theme');
 applyAppearance(theme);
 const shortcut = document.querySelector('#service-shortcut');
 shortcut.textContent = '在 Chrome 中更改 ↗';
@@ -33,9 +34,41 @@ function renderRemember(enabled) {
   };
 }
 renderRemember(await chrome.permissions.contains(origins));
-mountServiceSettings(document, providers, {
-  value: providers.find(({ id }) => id === defaultProvider)?.id ?? providers[0].id,
-  save: (id) => chrome.storage.local.set({ defaultProvider: id }),
-  order: providerOrder,
-  saveOrder: (ids) => chrome.storage.local.set({ providerOrder: ids }),
+const list = document.querySelector('#settings-services');
+const editChat = mountWorkspaceSettings(document, refresh);
+let generation = 0;
+
+async function refresh() {
+  const current = ++generation;
+  try {
+    const [profiles, { defaultProvider, providerOrder }] = await Promise.all([
+      listChats(), chrome.storage.local.get(['defaultProvider', 'providerOrder']),
+    ]);
+    if (current !== generation) return [];
+    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.editChat : null;
+    const services = [...providers, ...profiles.map((profile) => ({ ...profile, managed: true }))];
+    list.replaceChildren();
+    mountServiceSettings(document, services, {
+      value: services.some(({ id }) => id === defaultProvider) ? defaultProvider : providers[0].id,
+      save: (id) => chrome.storage.local.set({ defaultProvider: id }),
+      order: providerOrder,
+      saveOrder: (ids) => chrome.storage.local.set({ providerOrder: ids }),
+      edit: editChat,
+      showIcons: true,
+    });
+    if (focused) list.querySelector(`[data-edit-chat="${CSS.escape(focused)}"]`)?.focus();
+    return profiles;
+  } catch {
+    status.textContent = '无法读取聊天入口，请重新打开设置。';
+    return [];
+  }
+}
+
+const profiles = await refresh();
+watchChats(() => { void refresh(); });
+const requested = new URLSearchParams(location.search).get('chat');
+const selected = profiles.find(({ id }) => id === requested);
+if (selected) editChat(selected);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.theme) applyAppearance(changes.theme.newValue);
 });
