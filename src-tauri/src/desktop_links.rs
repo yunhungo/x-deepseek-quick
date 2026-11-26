@@ -13,10 +13,6 @@ const SIGN_IN_HOSTS: &[&str] = &[
     "accounts.google.com",
     "appleid.apple.com",
     "account.apple.com",
-    "auth.openai.com",
-    "auth0.openai.com",
-    "login.live.com",
-    "login.microsoftonline.com",
     "open.weixin.qq.com",
 ];
 
@@ -69,8 +65,7 @@ impl DesktopLinks {
             .sites
             .get(active)
             .is_some_and(|origins| origins.contains(&origin));
-        let search_redirect = url.path() == "/url" && self.sites["google-ai"].contains(&origin);
-        !site || search_redirect
+        !site
     }
 
     pub(crate) fn popup(&self, url: &Url, active: &str) -> NewWindowResponse<Wry> {
@@ -96,17 +91,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sends_external_links_and_search_redirects_to_the_browser() {
+    fn sends_external_links_to_the_browser() {
         let links = DesktopLinks::new(&Url::parse("https://chat.deepseek.com/").unwrap());
         for (href, active) in [
-            ("https://example.com/article", "chatgpt"),
-            ("https://chat.qwen.ai/", "chatgpt"),
-            ("http://localhost:3000/", "chatgpt"),
-            (
-                "https://www.google.com/url?q=https%3A%2F%2Fexample.com",
-                "google-ai",
-            ),
-            ("https://accounts.google.com.example.com/signin", "chatgpt"),
+            ("https://example.com/article", "doubao"),
+            ("https://chat.deepseek.com/", "doubao"),
+            ("http://localhost:3000/", "deepseek"),
+            ("https://accounts.google.com.example.com/signin", "deepseek"),
         ] {
             assert!(
                 links.opens_in_browser(&Url::parse(href).unwrap(), active),
@@ -119,14 +110,13 @@ mod tests {
     fn keeps_provider_aliases_downloads_and_login_popups_embedded() {
         let links = DesktopLinks::new(&Url::parse("https://custom.example.com:8443/").unwrap());
         for (href, active) in [
-            ("https://chatgpt.com/c/thread", "chatgpt"),
-            ("https://www.chatgpt.com/c/thread", "chatgpt"),
+            ("https://doubao.com/chat/thread", "doubao"),
+            ("https://www.doubao.com/chat/thread", "doubao"),
             ("https://custom.example.com:8443/chat", "deepseek"),
-            ("https://www.google.com/search?udm=50", "google-ai"),
-            ("https://accounts.google.com/o/oauth2/v2/auth", "chatgpt"),
-            ("https://appleid.apple.com/auth/authorize", "chatgpt"),
-            ("about:blank", "chatgpt"),
-            ("blob:https://chatgpt.com/file", "chatgpt"),
+            ("https://accounts.google.com/o/oauth2/v2/auth", "deepseek"),
+            ("https://appleid.apple.com/auth/authorize", "doubao"),
+            ("about:blank", "doubao"),
+            ("blob:https://www.doubao.com/file", "doubao"),
         ] {
             assert!(
                 matches!(
@@ -139,7 +129,7 @@ mod tests {
         for href in ["file:///etc/passwd", "javascript:alert(1)"] {
             assert!(
                 matches!(
-                    links.popup(&Url::parse(href).unwrap(), "chatgpt"),
+                    links.popup(&Url::parse(href).unwrap(), "doubao"),
                     NewWindowResponse::Deny
                 ),
                 "{href}"

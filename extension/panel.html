@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
  @created 2026-11-10
- @description DeepSeek 面板工具栏与网页容器
+ @description DSQuick 面板工具栏与官网聊天容器
  @author yunhungo
 -->
 <html lang="zh-CN">
@@ -119,6 +119,12 @@
           <use href="icons.svg#external"></use>
         </svg>
       </button>
+      <button id="open-web-chat" type="button" class="icon-button" hidden>
+        <svg class="ui-icon" aria-hidden="true" width="18" height="18" fill="none"
+          stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <use href="icons.svg#external"></use>
+        </svg>
+      </button>
       <button id="close" title="关闭" aria-label="关闭" class="icon-button">
         <svg
           class="ui-icon"
@@ -164,13 +170,9 @@
     </div>
     <main>
       <iframe id="chat" title="DeepSeek" allow="clipboard-write"></iframe>
-      <section id="external-service" hidden>
-        <div class="external-card">
-          <h1 id="external-service-label"></h1>
-          <p id="external-service-note"></p>
-          <button id="open-service" type="button">打开官网 ↗</button>
-        </div>
-      </section>
+      <iframe id="provider-chat" title="豆包" referrerpolicy="no-referrer"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
+        allow="clipboard-write" hidden></iframe>
     </main>
     <div id="notice" role="status" hidden>
       <span></span

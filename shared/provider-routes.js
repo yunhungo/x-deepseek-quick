@@ -10,7 +10,6 @@ const privatePath = /(?:^|\/)(?:auth|api|accounts?|oauth2?|sso|callback|log-?in|
 const conversationParams = new Set([
   'chatid', 'conversationid', 'sessionid', 'chat_id', 'conversation_id', 'session_id',
 ]);
-const googleParams = new Set(['udm', 'q', 'aep', 'ntc', 'mtid', 'mstk']);
 
 export function restorableUrl(provider, value) {
   if (typeof value !== 'string' || value.length > 8192) return null;
@@ -26,15 +25,8 @@ export function restorableUrl(provider, value) {
     url.pathname.includes('%') || privatePath.test(url.pathname)
   ) return null;
 
-  const google = provider.id === 'google-ai';
-  if (google &&
-      !['/ai', '/aimode'].includes(url.pathname) &&
-      !(url.pathname === '/search' && url.searchParams.get('udm') === '50'))
-    return null;
-
-  const params = google ? googleParams : conversationParams;
   for (const key of new Set(url.searchParams.keys())) {
-    if (!params.has(key.toLowerCase())) url.searchParams.delete(key);
+    if (!conversationParams.has(key.toLowerCase())) url.searchParams.delete(key);
   }
   if (!/^#\/[a-z\d/_-]+$/i.test(url.hash) || privatePath.test(url.hash.slice(1)))
     url.hash = '';

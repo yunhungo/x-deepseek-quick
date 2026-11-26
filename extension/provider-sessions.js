@@ -1,12 +1,11 @@
 /**
  * @created 2026-11-18
- * @description 按来源页复用官网会话并管理 DSQuick 创建的原生分屏
+ * @description 按来源页复用豆包官网标签页和最近会话链接
  * @author yunhungo
  */
 export const selectionKey = (source) => `service:${source}`;
 const indexKey = 'providerTabs';
 const routeKey = ({ source, service }) => `providerRoute:${source}:${service}`;
-const isSplit = (tab) => Number.isInteger(tab?.splitViewId) && tab.splitViewId >= 0;
 
 export function createProviderSessions(api, providers, restorableUrl) {
   const storage = api.storage.session;
@@ -56,24 +55,14 @@ export function createProviderSessions(api, providers, restorableUrl) {
     }).catch(() => {});
   });
 
-  async function findManaged(tabs, source, service, presentation) {
+  async function findManaged(tabs, source, service) {
     for (const [id, entry] of Object.entries(tabs)) {
       if (entry.source !== source || entry.service !== service) continue;
-      const mode = entry.presentation ?? 'tab';
-      if (mode !== presentation) continue;
       const tab = await api.tabs.get(Number(id)).catch(() => null);
-      if (tab) return tab;
-      delete tabs[id];
+      if (!tab) delete tabs[id];
+      else if (entry.presentation !== 'split' && !(tab.splitViewId >= 0)) return tab;
     }
     return null;
-  }
-
-  async function ownedPartner(source, tabs) {
-    if (!isSplit(source)) return null;
-    const candidates = await api.tabs.query({ windowId: source.windowId });
-    return candidates.find((tab) =>
-      tab.id !== source.id && tab.splitViewId === source.splitViewId &&
-      tabs[tab.id]?.source === source.id && tabs[tab.id]?.presentation === 'split');
   }
 
   async function focus(tab) {
@@ -81,54 +70,12 @@ export function createProviderSessions(api, providers, restorableUrl) {
     await api.windows.update(tab.windowId, { focused: true });
   }
 
-  async function openSplit(source, entry, url, tabs) {
-    const partner = await ownedPartner(source, tabs);
-    if (isSplit(source) && !partner) return null;
-    if (partner && tabs[partner.id].service === entry.service) {
-      if (!source.active) await focus(partner);
-      return partner;
-    }
-    const candidate = await findManaged(tabs, entry.source, entry.service, 'split');
-    if (partner) {
-      await remember(tabs[partner.id], partner.url);
-      await api.tabs.unsplit(source.splitViewId);
-    }
-    try {
-      if (candidate && !isSplit(candidate) && candidate.windowId === source.windowId &&
-          candidate.pinned === source.pinned && candidate.groupId === source.groupId) {
-        const index = source.index - Number(candidate.index < source.index);
-        if (candidate.index !== index) await api.tabs.move(candidate.id, { index });
-        await api.tabs.createSplit([candidate.id, source.id]);
-        if (!source.active) await focus(candidate);
-        return candidate;
-      }
-      return await api.tabs.create({
-        url,
-        active: !source.active,
-        index: source.index,
-        windowId: source.windowId,
-        pinned: source.pinned,
-        splitWithTabId: source.id,
-      });
-    } catch (error) {
-      // A failed replacement should leave the previous pane visible when possible.
-      if (partner) await api.tabs.createSplit([partner.id, source.id]).catch(() => {});
-      throw error;
-    }
-  }
-
   return {
     async sourceFor(tabId) {
-      return (await index())[tabId]?.source ?? tabId;
+      const entry = (await index())[tabId];
+      return providers.some(({ id }) => id === entry?.service) ? entry.source : tabId;
     },
-    closeSplit(source) {
-      return serialize(async () => {
-        if (typeof api.tabs.unsplit !== 'function') return;
-        const tab = await api.tabs.get(source);
-        if (await ownedPartner(tab, await index())) await api.tabs.unsplit(tab.splitViewId);
-      });
-    },
-    open(source, service, presentation = 'tab') {
+    open(source, service) {
       return serialize(async () => {
         const provider = providers.find(({ id }) => id === service);
         if (!provider || service === 'deepseek') throw new Error('无效的服务');
@@ -138,24 +85,16 @@ export function createProviderSessions(api, providers, restorableUrl) {
         const linkKey = routeKey(entry);
         const home = await restorableWithPermission(provider, (await storage.get(linkKey))[linkKey]);
         const url = home ?? provider.home;
-        if (presentation === 'split') {
-          if (typeof api.tabs.createSplit !== 'function') return { presentation: null };
-          const splitTab = await openSplit(sourceTab, entry, url, tabs);
-          if (!splitTab) return { presentation: null };
-          await storage.set({ [indexKey]: { ...tabs, [splitTab.id]: { ...entry, presentation } } });
-          return { presentation };
-        }
-        if (presentation !== 'tab') throw new Error('无效的打开方式');
-        const tab = await findManaged(tabs, source, service, presentation);
+        const tab = await findManaged(tabs, source, service);
         if (tab) {
           await remember(entry, tab.url);
           await focus(tab);
-          return { presentation };
+          return;
         }
         const opened = await api.tabs.create({ openerTabId: source, windowId: sourceTab.windowId, url });
         if (!Number.isInteger(opened?.id)) throw new Error('找不到已打开的官网标签页');
-        await storage.set({ [indexKey]: { ...tabs, [opened.id]: { ...entry, presentation } } });
-        return { presentation };
+        tabs[opened.id] = entry;
+        await storage.set({ [indexKey]: tabs });
       });
     },
   };

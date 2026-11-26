@@ -317,9 +317,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab?.id)
         throw new Error('无效的切换来源');
       const source = await providerSessions.sourceFor(sender.tab.id);
-      const service = providers.find(({ id }) => id === message.service)?.id;
-      if (!service) throw new Error('无效的服务');
-      if (service === 'deepseek') await providerSessions.closeSplit(source);
+      const provider = providers.find(({ id }) => id === message.service);
+      if (!provider) throw new Error('无效的服务');
+      const key = selectionKey(source);
       const tab = await chrome.tabs.get(source);
       if (source !== sender.tab.id) {
         await chrome.tabs.update(source, { active: true });
@@ -332,7 +332,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         // Chrome may refuse to open a side panel without a direct gesture.
         await activate(tab, 'floating');
       }
-      await chrome.storage.session.set({ [selectionKey(source)]: service });
+      await chrome.storage.session.set({ [key]: message.service });
       return {};
     }
     if (
@@ -411,25 +411,16 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       await prepareEmbed(source);
       return {};
     }
-    if (['open-provider', 'close-provider-split'].includes(message.type) && trustedPanel(sender)) {
-      const source = Number(new URL(sender.url).searchParams.get('source'));
-      if (!Number.isInteger(source) || source <= 0)
-        throw new Error('无效的面板来源');
-      if (message.type === 'close-provider-split') {
-        await providerSessions.closeSplit(source);
-        return {};
-      }
-      const result = await providerSessions.open(source, message.service, message.presentation);
-      if (result.presentation === 'split')
-        await chrome.tabs.sendMessage(source, { type: 'hide-floating' }).catch(() => {});
-      return result;
-    }
     const tabId = controls
       ? message.tabId
       : Number(new URL(sender.url).searchParams.get('source'));
     if (!Number.isInteger(tabId) || tabId <= 0)
       throw new Error('请在目标网页点击 DSQuick 图标');
     const tab = await chrome.tabs.get(tabId);
+    if (message.type === 'open-provider' && !controls) {
+      await providerSessions.open(tabId, message.service);
+      return {};
+    }
     if (message.type === 'capture-request' && controls) {
       if (!['pick', 'page'].includes(message.action))
         throw new Error('无效的采集操作');

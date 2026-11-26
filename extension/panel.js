@@ -10,7 +10,7 @@ import {
   saveAppearance,
   resolveScheme,
 } from './appearance.js';
-import { extensionVersion, providers } from './provider-catalog.js';
+import { providers } from './provider-catalog.js';
 import { mountServiceMenu } from './provider-ui.js';
 import { providerName, restorableUrl } from './provider-routes.js';
 
@@ -20,6 +20,7 @@ let selecting = false;
 const chat = document.querySelector('#chat');
 let theme = 'system';
 function configureGlass() {
+  if (!chat.getAttribute('src')) return;
   chat.contentWindow.postMessage(
     {
       type: 'dsquick-configure',
@@ -64,27 +65,18 @@ document.querySelector('#notice button').onclick = () => {
 };
 const routeKey = `route:${sourceTab}`;
 const serviceKey = `service:${sourceTab}`;
-const externalService = document.querySelector('#external-service');
-const externalLabel = document.querySelector('#external-service-label');
-const externalNote = document.querySelector('#external-service-note');
-const openService = document.querySelector('#open-service');
+const providerChat = document.querySelector('#provider-chat');
+const openWebChat = document.querySelector('#open-web-chat');
 const [settings, session] = await Promise.all([
-  chrome.storage.local.get(['theme', 'defaultProvider', 'externalPresentation', 'providerOrder']),
+  chrome.storage.local.get(['theme', 'defaultProvider', 'providerOrder']),
   chrome.storage.session.get([routeKey, serviceKey]),
 ]);
+let providerOrder = settings.providerOrder;
 const deepseek = providers[0];
 let service = [session[serviceKey], settings.defaultProvider]
   .find((value) => providers.some(({ id }) => id === value)) ?? deepseek.id;
 let loaded = false;
 let switching = false;
-let reloadRequired = chrome.runtime.getManifest().version !== extensionVersion;
-let presentation = settings.externalPresentation;
-let splitUnavailable = false;
-const canSplit = typeof chrome.tabs.createSplit === 'function';
-
-function externalPresentation() {
-  return canSplit && !splitUnavailable && presentation !== 'tab' ? 'split' : 'tab';
-}
 
 const serviceMenu = mountServiceMenu(
   document.querySelector('#service'),
@@ -95,25 +87,21 @@ const serviceMenu = mountServiceMenu(
     onSettings: () => act(() => chrome.runtime.openOptionsPage()),
   },
 );
-serviceMenu.setOrder(settings.providerOrder);
+serviceMenu.setOrder(providerOrder);
 
 function renderService() {
   const provider = providers.find(({ id }) => id === service);
-  const embedded = service === deepseek.id;
   serviceMenu.select(service);
-  chat.hidden = !embedded;
-  externalService.hidden = embedded;
-  externalLabel.textContent = providerName(provider);
-  externalNote.textContent = reloadRequired
-    ? '扩展后台仍是旧版，请重新加载。'
-    : splitUnavailable
-      ? '此页面无法加入分屏。'
-      : '官网不允许在面板中嵌入。';
-  openService.textContent = reloadRequired
-    ? '前往扩展管理'
-    : externalPresentation() === 'split' ? '在当前窗口分屏' : '打开官网标签页 ↗';
+  chat.hidden = service !== deepseek.id;
+  providerChat.hidden = !chat.hidden;
+  openWebChat.hidden = providerChat.hidden;
+  if (!providerChat.hidden) {
+    if (!providerChat.getAttribute('src')) providerChat.src = provider.home;
+    openWebChat.title = `在官网打开${providerName(provider)}`;
+    openWebChat.setAttribute('aria-label', openWebChat.title);
+  }
   for (const id of ['pick', 'page', 'login']) {
-    document.getElementById(id).hidden = !embedded;
+    document.getElementById(id).hidden = chat.hidden;
   }
 }
 
@@ -125,45 +113,21 @@ async function loadDeepSeek() {
   loaded = true;
 }
 
-async function openProvider() {
-  try {
-    const result = await request('open-provider', { service, presentation: externalPresentation() });
-    if (!result.presentation) {
-      splitUnavailable = true;
-      renderService();
-    }
-  } catch (error) {
-    if (error.message !== '未知操作') throw error;
-    reloadRequired = true;
-    renderService();
-  }
-}
-
 async function selectService(id) {
-  if (switching) return;
+  if (switching || id === service || !providers.some((entry) => entry.id === id)) return;
   switching = true;
   try {
-    if (id === deepseek.id) {
-      await loadDeepSeek();
-      if (!reloadRequired && id !== service) await request('close-provider-split');
-    }
-    if (id !== service) cancelSelection();
+    if (id === deepseek.id) await loadDeepSeek();
+    cancelSelection();
     await chrome.storage.session.set({ [serviceKey]: id });
     service = id;
-    splitUnavailable = false;
     renderService();
   } finally {
     switching = false;
   }
 }
 
-openService.onclick = () => act(async () => {
-  if (reloadRequired) {
-    await chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
-    return;
-  }
-  await openProvider();
-});
+openWebChat.onclick = () => act(() => request('open-provider', { service }));
 renderService();
 const labels = THEME_LABELS;
 theme = normalizeTheme(settings.theme);
@@ -471,7 +435,7 @@ async function consumeCapture(task) {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes[serviceKey] && !switching) {
     const id = changes[serviceKey].newValue;
-    if (providers.some((provider) => provider.id === id) && id !== service) {
+    if (providers.some((entry) => entry.id === id) && id !== service) {
       cancelSelection();
       service = id;
       renderService();
@@ -480,17 +444,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (area === 'session' && changes[captureKey]?.newValue)
     consumeCapture(changes[captureKey].newValue);
-  if (area === 'local' && changes.externalPresentation) {
-    presentation = changes.externalPresentation.newValue;
-    splitUnavailable = false;
-    renderService();
-  }
   if (area === 'local' && changes.theme) {
     theme = normalizeTheme(changes.theme.newValue);
     applyTheme();
   }
   if (area === 'local' && changes.providerOrder) {
-    serviceMenu.setOrder(changes.providerOrder.newValue);
+    providerOrder = changes.providerOrder.newValue;
+    serviceMenu.setOrder(providerOrder);
   }
 });
 consumeCapture((await chrome.storage.session.get(captureKey))[captureKey]);

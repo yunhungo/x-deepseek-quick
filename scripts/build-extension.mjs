@@ -85,9 +85,11 @@ for (const size of [32, 128]) {
     new URL(`icons/${size}.png`, output),
   );
 }
-await cp(
-  new URL('../public/service-icons/', import.meta.url),
-  new URL('service-icons/', output),
-  { recursive: true },
-);
+await mkdir(new URL('service-icons/', output), { recursive: true });
+for (const icon of new Set(JSON.parse(catalog).map(({ icon }) => icon))) {
+  await cp(new URL(`../public/service-icons/${icon}.png`, import.meta.url),
+    new URL(`service-icons/${icon}.png`, output));
+}
+await Promise.all(['qwen', 'google-ai', 'chatgpt'].map((icon) =>
+  rm(new URL(`service-icons/${icon}.png`, output), { force: true })));
 console.log('Chrome extension: extension/dist');

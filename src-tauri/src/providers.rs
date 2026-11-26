@@ -60,32 +60,18 @@ impl Provider {
         {
             return None;
         }
-        let google = self.id == "google-ai";
-        if google
-            && !matches!(url.path(), "/ai" | "/aimode")
-            && !(url.path() == "/search"
-                && url
-                    .query_pairs()
-                    .any(|(key, val)| key == "udm" && val == "50"))
-        {
-            return None;
-        }
         let params = url
             .query_pairs()
             .filter(|(key, _)| {
-                if google {
-                    matches!(key.as_ref(), "udm" | "q" | "aep" | "ntc" | "mtid" | "mstk")
-                } else {
-                    matches!(
-                        key.to_ascii_lowercase().as_str(),
-                        "chatid"
-                            | "conversationid"
-                            | "sessionid"
-                            | "chat_id"
-                            | "conversation_id"
-                            | "session_id"
-                    )
-                }
+                matches!(
+                    key.to_ascii_lowercase().as_str(),
+                    "chatid"
+                        | "conversationid"
+                        | "sessionid"
+                        | "chat_id"
+                        | "conversation_id"
+                        | "session_id"
+                )
             })
             .map(|(key, value)| (key.into_owned(), value.into_owned()))
             .collect::<Vec<_>>();
@@ -358,45 +344,25 @@ mod tests {
 
     #[test]
     fn partial_service_order_preserves_supported_services() {
-        let saved = ["chatgpt", "retired", "qwen-global", "chatgpt"].map(str::to_owned);
-        assert_eq!(
-            ordered_ids(&saved),
-            [
-                "chatgpt",
-                "qwen-global",
-                "deepseek",
-                "qwen-cn",
-                "google-ai",
-                "doubao"
-            ]
-        );
+        let saved = ["chatgpt", "doubao", "qwen-global", "doubao"].map(str::to_owned);
+        assert_eq!(ordered_ids(&saved), ["doubao", "deepseek"]);
     }
 
     #[test]
     fn only_restores_official_conversation_routes() {
-        let cn = get("qwen-cn").unwrap();
-        let global = get("qwen-global").unwrap();
-        let route = Url::parse("https://chat.qwen.ai/c/abc?access_token=xyz&chatId=123").unwrap();
-        assert!(cn.restorable(route.clone()).is_none());
+        let deepseek = get("deepseek").unwrap();
+        let doubao = get("doubao").unwrap();
+        let route =
+            Url::parse("https://www.doubao.com/chat/abc?access_token=xyz&chatId=123").unwrap();
+        assert!(deepseek.restorable(route.clone()).is_none());
         assert_eq!(
-            global.restorable(route).unwrap().as_str(),
-            "https://chat.qwen.ai/c/abc?chatId=123"
+            doubao.restorable(route).unwrap().as_str(),
+            "https://www.doubao.com/chat/abc?chatId=123"
         );
         assert!(
-            global
-                .restorable(Url::parse("https://chat.qwen.ai/oauth/callback").unwrap())
+            doubao
+                .restorable(Url::parse("https://www.doubao.com/oauth/callback").unwrap())
                 .is_none()
-        );
-        let google = get("google-ai").unwrap();
-        assert!(
-            google
-                .restorable(Url::parse("https://www.google.com/search?q=ordinary").unwrap())
-                .is_none()
-        );
-        assert!(
-            google
-                .restorable(Url::parse("https://www.google.com/search?udm=50&q=question").unwrap())
-                .is_some()
         );
     }
 }

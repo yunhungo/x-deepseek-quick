@@ -87,6 +87,7 @@ main {
   background: var(--surface);
 }
 iframe {
+  display: block;
   width: 100%;
   height: 100%;
   border: 0;
@@ -161,42 +162,8 @@ iframe {
 html[data-mode='floating'] main {
   background: transparent;
 }
-#external-service {
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  min-height: 100%;
-  padding: 16px;
-  text-align: center;
-}
-.external-card {
-  padding: calc(var(--space) * 2);
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 1.5);
-  background: var(--surface);
-}
-#external-service[hidden],
-#chat[hidden] {
+iframe[hidden] {
   display: none;
-}
-#external-service-label {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-}
-#external-service-note {
-  margin: var(--space) 0 calc(var(--space) * 2);
-  color: var(--service-muted);
-}
-#open-service {
-  height: auto;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  font: inherit;
-}
-#open-service:hover {
-  background: var(--hover);
 }
 @media (max-width: 340px) {
   #toolbar .service-trigger .service-meta { display: none; }
