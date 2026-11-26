@@ -8,138 +8,66 @@
   <head>
     <meta charset="utf-8" />
     <title>DSQuick</title>
-    <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="controls.css" />
   </head>
   <body class="controls">
-    <header>
-      <img src="icons/32.png" width="24" height="24" alt="" /><strong
-        >DSQuick</strong
-      >
+    <header class="popup-header">
+      <img src="icons/32.png" width="22" height="22" alt="" />
+      <strong>DSQuick</strong>
+      <button id="settings" type="button">服务设置</button>
     </header>
-    <button id="open" class="primary-action">
-      <svg
-        class="ui-icon"
-        aria-hidden="true"
-        width="18"
-        height="18"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.7"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <use href="icons.svg#open"></use></svg
-      ><span>打开面板</span>
-    </button>
-    <div class="capture-actions">
-      <button id="select">
-        <svg
-          class="ui-icon"
-          aria-hidden="true"
-          width="18"
-          height="18"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <use href="icons.svg#target"></use></svg
-        ><span>选择元素</span>
+    <section class="commands" aria-label="网页操作">
+      <button id="open" class="command primary-command" type="button">
+        <svg class="ui-icon" aria-hidden="true"><use href="icons.svg#open"></use></svg>
+        <span>打开悬浮层</span>
+        <svg class="ui-icon command-arrow" aria-hidden="true"><use href="icons.svg#chevron-down"></use></svg>
       </button>
-      <button id="whole">
-        <svg
-          class="ui-icon"
-          aria-hidden="true"
-          width="18"
-          height="18"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <use href="icons.svg#page"></use></svg
-        ><span>添加整页</span>
+      <button id="select" class="command" type="button">
+        <svg class="ui-icon" aria-hidden="true"><use href="icons.svg#target"></use></svg>
+        <span>选择元素</span>
       </button>
-    </div>
-    <button id="cancel" class="quiet-action">
-      <svg
-        class="ui-icon"
-        aria-hidden="true"
-        width="18"
-        height="18"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.7"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <use href="icons.svg#cancel"></use></svg
-      ><span>取消选择</span>
-    </button>
+      <button id="whole" class="command" type="button">
+        <svg class="ui-icon" aria-hidden="true"><use href="icons.svg#page"></use></svg>
+        <span>添加整页</span>
+      </button>
+      <button id="cancel" class="command secondary-command" type="button">
+        <svg class="ui-icon" aria-hidden="true"><use href="icons.svg#cancel"></use></svg>
+        <span>取消选择</span>
+      </button>
+    </section>
     <section class="preferences" aria-label="偏好设置">
       <div class="preference-row">
-        <label for="mode"
-          ><svg
-            class="ui-icon"
-            aria-hidden="true"
-            width="18"
-            height="18"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <use href="icons.svg#open"></use></svg
-          ><span>显示方式</span></label
-        >
-        <select id="mode">
-          <option value="floating">悬浮</option>
-          <option value="fixed">固定侧栏</option>
-        </select>
+        <label for="mode">
+          <svg class="ui-icon" aria-hidden="true"><use href="icons.svg#open"></use></svg>
+          <span>显示方式</span>
+        </label>
+        <div class="preference-value">
+          <select id="mode">
+            <option value="floating">悬浮层</option>
+            <option value="fixed">固定侧栏</option>
+          </select>
+          <svg class="ui-icon" aria-hidden="true"><use href="icons.svg#chevron-down"></use></svg>
+        </div>
       </div>
       <div class="preference-row">
-        <label for="appearance"
-          ><svg
-            class="ui-icon"
-            aria-hidden="true"
-            width="18"
-            height="18"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <use href="icons.svg#theme"></use></svg
-          ><span>外观</span></label
-        >
-        <select id="appearance">
-          <option value="system">跟随系统</option>
-          <option value="light">浅色</option>
-          <option value="dark">深色</option>
-        </select>
+        <label for="appearance">
+          <svg class="ui-icon" aria-hidden="true"><use href="icons.svg#theme"></use></svg>
+          <span>外观</span>
+        </label>
+        <div class="preference-value">
+          <select id="appearance">
+            <option value="system">跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+          <svg class="ui-icon" aria-hidden="true"><use href="icons.svg#chevron-down"></use></svg>
+        </div>
       </div>
     </section>
-    <button id="settings" class="quiet-action" type="button">服务设置</button>
     <div id="notice" role="status" hidden>
-      <span></span
-      ><button class="icon-button" aria-label="关闭提示">
-        <svg
-          class="ui-icon"
-          aria-hidden="true"
-          width="18"
-          height="18"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <use href="icons.svg#close"></use>
-        </svg>
+      <span></span>
+      <button type="button" aria-label="关闭提示">
+        <svg class="ui-icon" aria-hidden="true"><use href="icons.svg#close"></use></svg>
       </button>
     </div>
     <script type="module" src="controls.js"></script>

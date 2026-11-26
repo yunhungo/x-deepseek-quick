@@ -14,7 +14,12 @@ const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const settings = await chrome.storage.local.get(['mode', 'theme']);
 const mode = document.querySelector('#mode');
 const theme = document.querySelector('#appearance');
+const openButton = document.querySelector('#open');
 mode.value = settings.mode === 'fixed' ? 'fixed' : 'floating';
+function labelOpenButton() {
+  openButton.querySelector('span').textContent = mode.value === 'fixed' ? '打开固定侧栏' : '打开悬浮层';
+}
+labelOpenButton();
 theme.value = normalizeTheme(settings.theme);
 function applyTheme() {
   applyAppearance(theme.value);
@@ -69,12 +74,14 @@ function show() {
   return requestPanel('show');
 }
 mode.onchange = () =>
-  act(() => {
+  act(async () => {
+    labelOpenButton();
     const opening = show();
-    return Promise.all([
+    await Promise.all([
       opening,
       chrome.storage.local.set({ mode: mode.value }),
     ]);
+    window.close();
   });
 theme.onchange = () =>
   act(async () => {
@@ -82,9 +89,13 @@ theme.onchange = () =>
     applyTheme();
   });
 document.querySelector('#settings').onclick = () => act(() => chrome.runtime.openOptionsPage());
-document.querySelector('#open').onclick = () => act(show);
-function capture(action) {
-  return requestPanel('capture-request', action);
+openButton.onclick = () => act(async () => {
+  await show();
+  window.close();
+});
+async function capture(action) {
+  await requestPanel('capture-request', action);
+  window.close();
 }
 document.querySelector('#select').onclick = () => act(() => capture('pick'));
 document.querySelector('#whole').onclick = () => act(() => capture('page'));

@@ -11,8 +11,14 @@
   --service-edge: #20202022;
   --service-glass: #fafafaed;
   --service-page: #f4f4f4;
+  --service-dialog: #fff;
+  --service-field: #f8f8f8;
+  --service-scrim: #10101255;
   --service-focus: #3851b6;
+  --service-error: #b52323;
   --service-shadow: 0 8px 28px #0003, inset 0 1px 0 #ffffff18;
+  --service-menu-rule: #20202018;
+  --service-menu-shadow: 0 8px 24px #0002;
   --service-r1: 9px;
   --service-r2: 15px;
   --service-space: 8px;
@@ -28,7 +34,13 @@
   --service-edge: #ffffff29;
   --service-glass: #222222ed;
   --service-page: #191919;
+  --service-dialog: #222;
+  --service-field: #292929;
+  --service-scrim: #0008;
   --service-focus: #a9b8ff;
+  --service-error: #ff9a9a;
+  --service-menu-rule: #ffffff18;
+  --service-menu-shadow: 0 8px 24px #0005;
 }
 :root[data-theme='light'] { color-scheme: light; }
 :root[data-theme='dark'] {
@@ -116,20 +128,20 @@
   transform: rotate(45deg);
 }
 .service-menu {
+  --service-hover: color-mix(in srgb, var(--service-text) 7%, transparent);
+  --service-mark-size: 24px;
   position: absolute;
   z-index: 12;
-  top: 44px;
+  top: 47px;
   left: var(--service-space);
-  width: min(226px, calc(100% - 16px));
+  width: min(212px, calc(100% - 16px));
   max-height: calc(100% - 58px);
   overflow: auto;
-  padding: 5px;
-  border: 1px solid var(--service-edge);
-  border-radius: var(--service-r2);
-  background: var(--service-glass);
-  -webkit-backdrop-filter: blur(24px);
-  backdrop-filter: blur(24px);
-  box-shadow: var(--service-shadow);
+  padding: 4px;
+  border: 1px solid var(--service-menu-rule);
+  border-radius: 11px;
+  background: var(--service-dialog);
+  box-shadow: var(--service-menu-shadow);
   animation: service-menu-in var(--service-duration) ease-out;
 }
 .service-menu[hidden] { display: none; }
@@ -140,8 +152,13 @@
   padding: 5px 8px;
   font-size: var(--service-font);
 }
-.service-option[aria-checked='true'] {
-  background: var(--service-hover);
+.service-menu .service-option {
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.service-menu .service-option:focus-visible {
+  outline-width: 1px;
 }
 .service-check {
   margin-left: auto;
@@ -149,10 +166,19 @@
   visibility: hidden;
 }
 .service-option[aria-checked='true'] .service-check { visibility: visible; }
-.service-settings {
-  margin-top: 4px;
-  min-height: 34px;
-  border-top: 1px solid var(--service-edge);
+.service-menu .service-settings {
+  position: relative;
+  margin-block-start: 7px;
+  min-height: 30px;
+  color: var(--service-muted);
+}
+.service-menu .service-settings::before {
+  position: absolute;
+  inset: -4px 4px auto;
+  height: 1px;
+  background: var(--service-menu-rule);
+  content: '';
+  pointer-events: none;
 }
 @keyframes service-menu-in {
   from { opacity: 0; transform: translateY(-3px); }

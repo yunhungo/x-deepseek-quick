@@ -1094,11 +1094,13 @@ test('popup opens fixed panels inside the click before settings or worker messag
   ).replace(/^import[\s\S]*?from '[^']+';\s*/gm, '');
   const elements = new Map();
   const element = (key) => {
-    if (!elements.has(key))
+    if (!elements.has(key)) {
+      const label = { textContent: '' };
       elements.set(key, {
         value: '',
-        querySelector: () => ({ textContent: '' }),
+        querySelector: () => label,
       });
+    }
     return elements.get(key);
   };
   const calls = [];
@@ -1139,7 +1141,7 @@ test('popup opens fixed panels inside the click before settings or worker messag
   await vm.runInNewContext(`(async () => { ${source} })()`, {
     chrome,
     document: { querySelector: element },
-    window: { addEventListener() {} },
+    window: { addEventListener() {}, close: () => calls.push('close') },
     location: { search: '' },
     URLSearchParams,
     normalizeTheme: (theme) => theme,
@@ -1153,6 +1155,7 @@ test('popup opens fixed panels inside the click before settings or worker messag
   assert.equal(element('#appearance').value, 'dark');
   appearanceChanged({ theme: { newValue: 'system' } }, 'local');
   assert.equal(element('#appearance').value, 'system');
+  assert.equal(element('#open').querySelector('span').textContent, '打开固定侧栏');
   for (const selector of ['#open', '#select', '#whole', '#mode']) {
     calls.length = 0;
     gesture = true;
@@ -1165,7 +1168,15 @@ test('popup opens fixed panels inside the click before settings or worker messag
     assert.ok(opened >= 0 && dispatched > opened);
     if (selector === '#mode') assert.ok(calls.indexOf('save') > opened);
     assert.equal(calls[dispatched].panelOpened, true);
+    assert.equal(calls.at(-1), 'close');
   }
+  calls.length = 0;
+  element('#mode').value = 'floating';
+  element('#mode').onchange();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(element('#open').querySelector('span').textContent, '打开悬浮层');
+  assert.equal(calls.find((call) => typeof call === 'object').mode, 'floating');
+  assert.equal(calls.at(-1), 'close');
 });
 
 test('popup completion never reopens a side panel from the worker', async () => {

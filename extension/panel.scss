@@ -64,11 +64,6 @@ header {
   user-select: none;
   touch-action: none;
 }
-header strong {
-  flex: 1;
-  font-size: var(--font);
-  margin-left: 4px;
-}
 button {
   border: 0;
   border-radius: var(--radius);
@@ -117,15 +112,6 @@ iframe {
 #notice span {
   flex: 1;
 }
-@media (max-width: 360px) {
-  header strong {
-    display: none;
-  }
-  header img {
-    margin-right: auto;
-  }
-}
-
 #theme-menu {
   --menu-surface: #f9f9f9;
   position: fixed;
@@ -245,110 +231,4 @@ html[data-mode='floating'] main {
 #toolbar img {
   display: block;
   flex: 0 0 24px;
-}
-#toolbar strong {
-  line-height: 24px;
-}
-body.controls {
-  --popup-surface: #fafafa;
-  --action-color: #4e6eff;
-  --control-height: 36px;
-  width: 280px;
-  height: auto;
-  padding: 12px;
-  gap: 10px;
-  background: var(--popup-surface);
-}
-:root[data-theme='dark'] body.controls {
-  --popup-surface: #202020;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) body.controls {
-    --popup-surface: #202020;
-  }
-}
-.controls header {
-  padding: 0 0 2px;
-  gap: 8px;
-  border: 0;
-  background: transparent;
-}
-.controls header strong {
-  display: block;
-  margin: 0;
-  font-size: 14px;
-  line-height: 24px;
-}
-.controls header img {
-  margin: 0;
-  display: block;
-}
-.controls button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: var(--control-height);
-  padding: 0 10px;
-  font: inherit;
-  line-height: 1;
-  border: 1px solid var(--border);
-}
-.controls .primary-action {
-  height: 38px;
-  color: #fff;
-  background: var(--action-color);
-  border-color: transparent;
-  font-weight: 600;
-}
-.controls .primary-action:hover {
-  filter: brightness(1.07);
-}
-.capture-actions {
-  display: flex;
-  gap: 8px;
-}
-.capture-actions button {
-  flex: 1;
-}
-.controls .quiet-action {
-  height: 28px;
-  border-color: transparent;
-  opacity: 0.75;
-}
-.preferences {
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-.preference-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.preference-row + .preference-row {
-  margin-top: 8px;
-}
-.preference-row label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
-.preference-row label .ui-icon {
-  opacity: 0.65;
-}
-.controls select {
-  width: 128px;
-  height: 32px;
-  padding: 0 8px;
-  color: var(--text);
-  background: var(--hover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font: inherit;
-}
-.controls select:focus-visible {
-  outline: 2px solid var(--action-color);
-  outline-offset: 2px;
 }

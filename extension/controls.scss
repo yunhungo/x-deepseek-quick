@@ -1,0 +1,191 @@
+/*
+ * @created 2026-11-26
+ * @description 浏览器工具栏弹窗的操作列表与偏好设置样式
+ * @author yunhungo
+ */
+@mixin controls-dark {
+  --popup-surface: #1f1f1f;
+  --popup-text: #ededed;
+  --popup-muted: #b2b2b2;
+  --popup-accent: #aebdff;
+  --popup-hover: #ffffff0f;
+  --popup-rule: #ffffff17;
+  --popup-notice: #2c2c2c;
+  --popup-shadow: 0 3px 14px #0005;
+}
+
+:root {
+  color-scheme: light dark;
+  --popup-surface: #fafafa;
+  --popup-text: #232323;
+  --popup-muted: #646464;
+  --popup-accent: #3d54bd;
+  --popup-hover: #0000000a;
+  --popup-rule: #00000012;
+  --popup-notice: #fff;
+  --popup-shadow: 0 3px 14px #0002;
+  --row-height: 33px;
+  --row-padding: 8px;
+  --row-gap: 9px;
+  --row-radius: 6px;
+  background: var(--popup-surface);
+}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  @include controls-dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) { @include controls-dark; }
+}
+
+.controls,
+.controls * {
+  box-sizing: border-box;
+}
+.controls {
+  width: 256px;
+  margin: 0;
+  padding: 8px;
+  color: var(--popup-text);
+  font: 13px/1.35 system-ui, sans-serif;
+}
+.controls button,
+.controls select {
+  appearance: none;
+  border: 0;
+  border-radius: var(--row-radius);
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+.controls button:hover,
+.controls select:hover {
+  background: var(--popup-hover);
+}
+.controls :is(button, select):focus-visible {
+  outline: 2px solid var(--popup-accent);
+  outline-offset: -2px;
+}
+.controls .ui-icon {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--popup-muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.popup-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  margin-block-end: 5px;
+  padding-inline: 5px 1px;
+}
+.popup-header strong {
+  margin-inline-end: auto;
+  font-size: 14px;
+  font-weight: 650;
+}
+.popup-header button {
+  min-height: 28px;
+  padding-inline: 7px;
+  color: var(--popup-muted);
+  font-size: 12px;
+}
+
+.command {
+  display: flex;
+  align-items: center;
+  gap: var(--row-gap);
+  width: 100%;
+  min-height: var(--row-height);
+  padding-inline: var(--row-padding);
+  text-align: start;
+}
+.controls .primary-command {
+  font-weight: 650;
+}
+.primary-command .ui-icon:first-child {
+  color: var(--popup-accent);
+}
+.command .command-arrow {
+  width: 13px;
+  height: 13px;
+  margin-inline-start: auto;
+  transform: rotate(-90deg);
+}
+.controls .secondary-command {
+  color: var(--popup-muted);
+}
+
+.preferences {
+  margin-block-start: 6px;
+  padding-block-start: 5px;
+  border-block-start: 1px solid var(--popup-rule);
+}
+.preference-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--row-height);
+  padding-inline-start: var(--row-padding);
+}
+.preference-row label {
+  display: flex;
+  align-items: center;
+  gap: var(--row-gap);
+  cursor: pointer;
+}
+.preference-value {
+  position: relative;
+}
+.preference-value select {
+  min-width: 106px;
+  min-height: 30px;
+  padding-inline: 8px 27px;
+  color: var(--popup-muted);
+  text-align: end;
+}
+.preference-value .ui-icon {
+  position: absolute;
+  inset-inline-end: var(--row-padding);
+  inset-block-start: 50%;
+  width: 13px;
+  height: 13px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+#notice {
+  position: fixed;
+  inset: auto 8px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--row-gap);
+  padding: 5px 5px 5px 10px;
+  border: 1px solid var(--popup-rule);
+  border-radius: var(--row-radius);
+  background: var(--popup-notice);
+  box-shadow: var(--popup-shadow);
+}
+#notice[hidden] { display: none; }
+#notice span { overflow-wrap: anywhere; }
+#notice button { padding: 6px; }
+
+@media (forced-colors: active) {
+  .controls button:hover,
+  .controls select:hover {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+}

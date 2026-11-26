@@ -5,6 +5,7 @@
  */
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { compile } from 'sass';
+const extensionRoot = new URL('../extension/', import.meta.url);
 const output = new URL('../extension/dist/', import.meta.url);
 await mkdir(new URL('icons/', output), { recursive: true });
 // Remove the retired debugger module from this fixed build output.
@@ -68,10 +69,12 @@ await writeFile(
     JSON.stringify(sourceStyles),
   )}`,
 );
-await writeFile(
-  new URL('panel.css', output),
-  compile(new URL('../extension/panel.scss', import.meta.url).pathname).css,
-);
+for (const surface of ['panel', 'controls']) {
+  await writeFile(
+    new URL(`${surface}.css`, output),
+    compile(new URL(`${surface}.scss`, extensionRoot).pathname).css,
+  );
+}
 await cp(
   new URL('../src-tauri/scripts/glass.js', import.meta.url),
   new URL('glass.js', output),
