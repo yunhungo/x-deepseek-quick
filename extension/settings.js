@@ -9,6 +9,8 @@ import { applyAppearance } from './appearance.js';
 import { listChats, watchChats } from './api-keys.js';
 import { mountWorkspaceSettings } from './workspace-settings.js';
 
+import { mountSettingsSelect } from './workspace-assets/SettingsSelect.js';
+
 const { theme } = await chrome.storage.local.get('theme');
 applyAppearance(theme);
 const shortcut = document.querySelector('#service-shortcut');
@@ -35,7 +37,7 @@ function renderRemember(enabled) {
 }
 renderRemember(await chrome.permissions.contains(origins));
 const list = document.querySelector('#settings-services');
-const editChat = mountWorkspaceSettings(document, refresh);
+const editChat = mountWorkspaceSettings(document, refresh, mountSettingsSelect);
 let generation = 0;
 
 async function refresh() {

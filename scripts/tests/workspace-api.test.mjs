@@ -5,7 +5,17 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { discoverModels, resolveApiBaseURL } from '../../extension/api-keys.js';
+import { discoverModels, resolveApiBaseURL, sameKeyEndpoint } from '../../extension/api-keys.js';
+import { readModelCatalog } from '../../extension/model-catalog.js';
+
+test('model discovery preserves supported reasoning levels from the service', () => {
+  const levels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  const [model] = readModelCatalog({ data: [{
+    id: 'gateway-model',
+    effort: { supported_levels: [...levels, 'unknown', 'xhigh'] },
+  }] });
+  assert.deepEqual(model.levels, levels);
+});
 
 test('API addresses preserve preset URLs and normalize custom bases', () => {
   assert.equal(resolveApiBaseURL('deepseek', 'https://example.com/v1'), 'https://api.deepseek.com');
@@ -90,4 +100,17 @@ test('model discovery uses native authentication and follows the protocol cursor
   assert.deepEqual(requests[2].headers, { 'x-goog-api-key': 'test-key' });
   assert.equal(requests[3].url.searchParams.get('pageToken'), 'next/page');
   assert.ok(requests.every(({ url }) => url.origin === 'https://example.com' && !url.href.includes('test-key')));
+});
+
+test('stored credentials follow compatible requests only at the same API base', () => {
+  const saved = { provider: 'custom', baseURL: 'https://example.com/tenant/v1' };
+  for (const provider of ['custom', 'openai']) {
+    assert.ok(sameKeyEndpoint(saved, provider, saved.baseURL + '/'));
+    assert.equal(sameKeyEndpoint(saved, provider, 'https://example.com/other/v1'), false);
+    assert.equal(sameKeyEndpoint(saved, provider, 'https://other.example.com/tenant/v1'), false);
+  }
+  assert.equal(sameKeyEndpoint(saved, 'anthropic', saved.baseURL), false);
+  assert.equal(sameKeyEndpoint(undefined, 'custom', saved.baseURL), false);
+  assert.equal(sameKeyEndpoint({ provider: 'custom' }, 'custom', ''), false);
+  assert.ok(sameKeyEndpoint({ provider: 'deepseek' }, 'deepseek', ''));
 });

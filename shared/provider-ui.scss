@@ -274,29 +274,29 @@
   margin-bottom: var(--service-space);
 }
 .settings-heading h2 { margin: 0; }
-.extension-settings {
+.settings-page {
   --settings-edit-width: 48px;
 }
-.extension-settings .settings-shell {
+.settings-page .settings-shell {
   padding: clamp(18px, 4vw, 32px) 16px 24px;
 }
-.extension-settings .settings-heading {
+.settings-page .settings-heading {
   align-items: center;
   margin-block-end: 10px;
 }
-.extension-settings .settings-heading h2 { font-size: 16px; font-weight: 650; }
-.extension-settings #add-chat { min-block-size: 32px; color: var(--service-text); }
-.extension-settings .settings-service-row {
+.settings-page .settings-heading h2 { font-size: 16px; font-weight: 650; }
+.settings-page #add-chat { min-block-size: 32px; color: var(--service-text); }
+.settings-page .settings-service-row {
   gap: 4px;
   min-block-size: 40px;
 }
-.extension-settings .settings-service-row + .settings-service-row { margin-block-start: 2px; }
-.extension-settings [data-edit-chat] {
+.settings-page .settings-service-row + .settings-service-row { margin-block-start: 2px; }
+.settings-page [data-edit-chat] {
   flex: 0 0 var(--settings-edit-width);
   justify-content: center;
   color: var(--service-muted);
 }
-.extension-settings [data-edit-chat]:hover { color: var(--service-text); }
+.settings-page [data-edit-chat]:hover { color: var(--service-text); }
 
 .settings-text-button {
   border: 0;
@@ -407,7 +407,7 @@
   white-space: nowrap;
 }
 #get-models:not(:disabled) { color: var(--service-focus); }
-.chat-settings-fields :is(input, select) {
+.chat-settings-fields :is(input, .chat-settings-trigger) {
   inline-size: 100%;
   block-size: var(--dialog-control-height);
   min-inline-size: 0;
@@ -418,26 +418,54 @@
   color: var(--service-text);
   font: inherit;
 }
-.chat-settings-select { position: relative; min-inline-size: 0; }
-.chat-settings-select::after {
-  content: '';
-  position: absolute;
-  inset-block-start: calc(50% - 5px);
-  inset-inline-end: 13px;
-  inline-size: 6px;
-  block-size: 6px;
-  rotate: 45deg;
-  border: solid var(--service-muted);
-  border-width: 0 1.5px 1.5px 0;
-  pointer-events: none;
+.chat-settings-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: start;
+  cursor: pointer;
+  user-select: none;
 }
-.chat-settings-select select {
-  appearance: none;
-  padding-inline-end: 30px;
+.chat-keyless { display: flex; align-items: center; gap: 6px; }
+.chat-settings-fields .chat-keyless input { inline-size: 14px; block-size: 14px; margin: 0; }
+.chat-settings-trigger > span:first-child,
+.chat-settings-option > span:first-child {
+  min-inline-size: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.chat-settings-select select:has(option[value='']:checked) { color: var(--service-muted); }
-.chat-settings-fields :is(input, select, button):focus-visible {
+.chat-settings-trigger[data-placeholder] { color: var(--service-muted); }
+.chat-settings-trigger .workspace-icon,
+.chat-settings-menu .workspace-icon { display: block; inline-size: 15px; block-size: 15px; }
+.chat-settings-trigger .workspace-icon { color: var(--service-muted); }
+.chat-settings-menu {
+  inline-size: var(--radix-select-trigger-width);
+  max-block-size: min(260px, var(--radix-select-content-available-height));
+  padding: 4px;
+  overflow: hidden;
+  border: 1px solid var(--dialog-rule);
+  border-radius: 9px;
+  background: var(--service-dialog);
+  color: var(--service-text);
+  box-shadow: var(--service-shadow);
+}
+.chat-settings-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 32px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  outline: none;
+  cursor: pointer;
+  user-select: none;
+}
+.chat-settings-option[data-highlighted] { background: var(--service-hover); }
+.chat-settings-option[data-state='checked'] .workspace-icon { color: var(--service-focus); }
+.chat-settings-fields :is(input, button):focus-visible {
   outline: 1px solid var(--service-focus);
   outline-offset: -1px;
 }

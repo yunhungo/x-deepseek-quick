@@ -4,7 +4,7 @@
  * @author yunhungo
  */
 export const modelIdPattern = /^[\w./:@+-]{1,200}$/;
-const effortLevels = ['low', 'medium', 'high', 'max'];
+const effortLevels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 /** @typedef {{id: string, label: string, levels: string[]}} DiscoveredModel */
 

@@ -3,6 +3,7 @@
  * @description 将聊天入口和对应 API Key 一并保存在扩展自己的 IndexedDB
  * @author yunhungo
  */
+import { apiAccess, apiFetch, chatStore, watchApiAccess, watchStorage } from './chat-host.js';
 import { chatIcon, isChatId, legacyChatId } from './workspace-service.js';
 import { modelIdPattern, readModelPage } from './model-catalog.js';
 
@@ -32,6 +33,11 @@ export function isProvider(value) {
   return typeof value === 'string' && Object.hasOwn(apiProviders, value);
 }
 
+/** @param {ProviderId} left @param {ProviderId} right */
+export function sharesApiKey(left, right) {
+  return left === right || ([left, right].every((provider) => provider === 'custom' || provider === 'openai'));
+}
+
 /**
  * @param {unknown} provider
  * @param {string} [value]
@@ -48,6 +54,13 @@ export function resolveApiBaseURL(provider, value) {
   } catch {
     return '';
   }
+}
+
+/** @param {{provider: ProviderId, baseURL?: string} | undefined} saved @param {ProviderId} provider @param {string} address */
+export function sameKeyEndpoint(saved, provider, address) {
+  const target = resolveApiBaseURL(provider, address);
+  return Boolean(target && saved && sharesApiKey(saved.provider, provider) &&
+    resolveApiBaseURL(saved.provider, saved.baseURL) === target);
 }
 
 /** @param {ProviderId} provider @param {string} [value] */
@@ -114,7 +127,7 @@ function upgrade(request, event, preferences) {
 
 /** @returns {Promise<IDBDatabase>} */
 function openDatabase() {
-  database ??= chrome.storage.local.get(['workspaceConnection', 'workspaceName', 'workspaceIcon', 'defaultProvider', 'providerOrder'])
+  database ??= chatStore().get(['workspaceConnection', 'workspaceName', 'workspaceIcon', 'defaultProvider', 'providerOrder'])
     .then((preferences) => new Promise((resolve, reject) => {
       const request = indexedDB.open('dsquick-api-keys', 2);
       request.onupgradeneeded = (event) => upgrade(request, event, preferences);
@@ -146,11 +159,6 @@ async function inStore(mode, get) {
     transaction.oncomplete = () => resolve(result);
     transaction.onabort = () => reject(transaction.error ?? new Error('无法保存聊天，请重试。'));
   });
-}
-
-/** @param {string} baseURL */
-function permission(baseURL) {
-  return { origins: [`${new URL(baseURL).origin}/*`] };
 }
 
 /** @param {ChatRecord} record */
@@ -195,21 +203,21 @@ export async function getChat(id) {
   const record = await recordById(id);
   if (!record) return null;
   const profile = publicProfile(record);
-  return { ...profile, permitted: Boolean(profile.baseURL && await chrome.permissions.contains(permission(profile.baseURL))) };
+  return { ...profile, permitted: Boolean(profile.baseURL && await apiAccess(profile.baseURL, false)) };
 }
 
 /** @param {ProviderId} provider @param {string} id @param {string} expectedBaseURL */
 export async function loadApiConnection(provider, id, expectedBaseURL) {
   const record = await recordById(id);
-  if (record?.provider !== provider || (!record.secret && apiProviders[provider].keyRequired)) return null;
+  if (!record || record.provider !== provider || (!record.secret && apiProviders[provider].keyRequired)) return null;
   const baseURL = resolveApiBaseURL(provider, record.baseURL);
-  if (!baseURL || baseURL !== expectedBaseURL || !await chrome.permissions.contains(permission(baseURL))) return null;
+  if (!baseURL || baseURL !== expectedBaseURL || !await apiAccess(baseURL, false)) return null;
   return { baseURL, apiKey: record.secret };
 }
 
 /** @param {string} baseURL */
 async function authorize(baseURL) {
-  if (!await chrome.permissions.request(permission(baseURL))) throw new Error('请允许扩展访问该 API 地址。');
+  if (!await apiAccess(baseURL, true)) throw new Error('请允许扩展访问该 API 地址。');
 }
 
 /** @param {ProviderId} provider @param {string} [key] */
@@ -231,8 +239,10 @@ export async function discoverModels({ id, provider, baseURL: address, secret },
     throw new Error('请输入有效的 API Key。');
   await authorize(baseURL);
   signal.throwIfAborted();
-  const key = typedKey || (id ? (await loadApiConnection(provider, id, baseURL))?.apiKey : '');
-  if (!key && (id || keyRequired)) throw new Error('请输入此服务的 API Key。');
+  const saved = !typedKey && id ? await recordById(id) : undefined;
+  const sameEndpoint = sameKeyEndpoint(saved, provider, baseURL);
+  const key = typedKey || (sameEndpoint ? saved.secret : '');
+  if (!key && (keyRequired || (id && saved?.secret))) throw new Error('请输入此服务的 API Key。');
 
   const url = new URL(`${baseURL}/models`);
   const options = {
@@ -245,7 +255,7 @@ export async function discoverModels({ id, provider, baseURL: address, secret },
   const models = new Map();
   const cursors = new Set();
   for (let page = 0; page < 10 && models.size < 500; page++) {
-    const response = await fetch(url.href, options);
+    const response = await apiFetch(url.href, options);
     if (response.status === 401 || response.status === 403) throw new Error('API Key 无效或没有查询模型的权限。');
     if (response.status === 404) throw new Error('这个地址未提供模型列表，可手动输入模型 ID。');
     if (!response.ok) throw new Error(`获取模型失败（HTTP ${response.status}）。`);
@@ -265,8 +275,8 @@ export async function discoverModels({ id, provider, baseURL: address, secret },
   return Array.from(models.values()).slice(0, 500);
 }
 
-/** @param {{id?: string, provider: ProviderId, baseURL?: string, model: string, catalog: DiscoveredModel[], iconSrc: string, secret: string}} values */
-export async function saveChat({ id, provider, baseURL: address, model, catalog, iconSrc, secret }) {
+/** @param {{id?: string, provider: ProviderId, baseURL?: string, model: string, catalog: DiscoveredModel[], iconSrc: string, secret: string, keyless?: boolean}} values */
+export async function saveChat({ id, provider, baseURL: address, model, catalog, iconSrc, secret, keyless = false }) {
   const baseURL = requireApiBaseURL(provider, address);
   const { keyRequired } = apiProviders[provider];
   model = model.trim();
@@ -281,16 +291,16 @@ export async function saveChat({ id, provider, baseURL: address, model, catalog,
     request.onsuccess = () => {
       const previous = request.result;
       if (id && !previous) { done(false); return; }
-      const sameConnection = previous?.provider === provider && resolveApiBaseURL(provider, previous.baseURL) === baseURL;
+      const sameConnection = sameKeyEndpoint(previous, provider, baseURL);
       const key = secret || (sameConnection ? previous.secret : '');
-      if (!key && keyRequired) { done(false); return; }
+      if (!key && (keyRequired || (previous?.secret && !keyless))) { done(false); return; }
       store.put({ id: chatId, provider, baseURL, model, catalog, iconSrc: chatIcon(iconSrc), secret: key,
         created: previous?.created ?? Date.now() });
       done(true);
     };
   });
   if (!saved) throw new Error('请输入此服务的 API Key。');
-  await chrome.storage.local.set({ [revisionKey]: crypto.randomUUID() }).catch(() => {});
+  await chatStore().set({ [revisionKey]: crypto.randomUUID() }).catch(() => {});
   return chatId;
 }
 
@@ -299,12 +309,7 @@ export function watchChats(refresh) {
   const changed = (changes, area) => {
     if (area === 'local' && changes[revisionKey]) refresh();
   };
-  chrome.storage.onChanged.addListener(changed);
-  chrome.permissions.onAdded.addListener(refresh);
-  chrome.permissions.onRemoved.addListener(refresh);
-  return () => {
-    chrome.storage.onChanged.removeListener(changed);
-    chrome.permissions.onAdded.removeListener(refresh);
-    chrome.permissions.onRemoved.removeListener(refresh);
-  };
+  const stopStorage = watchStorage(changed);
+  const stopPermissions = watchApiAccess(refresh);
+  return () => { stopStorage(); stopPermissions(); };
 }

@@ -15,21 +15,8 @@
         <input id="workspace-icon-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
       </header>
       <div class="chat-settings-field">
-        <label for="chat-api-provider">接口协议</label>
-        <div class="chat-settings-select">
-          <select id="chat-api-provider" name="provider" autofocus>
-            <optgroup label="接口协议">
-              <option value="custom">OpenAI Chat Completions</option>
-              <option value="openai">OpenAI Responses</option>
-              <option value="anthropic">Anthropic Messages</option>
-              <option value="google">Gemini API</option>
-            </optgroup>
-            <optgroup label="快捷预设">
-              <option value="deepseek">DeepSeek</option>
-              <option value="doubao">火山方舟</option>
-            </optgroup>
-          </select>
-        </div>
+        <label for="chat-api-provider">API 接口</label>
+        <div id="chat-api-picker"></div>
       </div>
       <div class="chat-settings-field" id="chat-api-address-field">
         <label for="chat-api-address">API Base URL</label>
@@ -39,6 +26,7 @@
       <div class="chat-settings-field">
         <label for="chat-api-key">API Key <span id="chat-key-optional">选填</span></label>
         <input id="chat-api-key" name="secret" type="password" maxlength="512" autocomplete="new-password" spellcheck="false" />
+        <label class="chat-keyless" hidden><input id="chat-keyless" type="checkbox" />此地址无需 API Key</label>
       </div>
       <div class="chat-settings-field">
         <div class="chat-field-heading">
@@ -49,9 +37,7 @@
             <button type="button" id="get-models" class="settings-text-button">获取模型</button>
           </div>
         </div>
-        <div class="chat-settings-select" hidden>
-          <select id="chat-model-picker" name="pickedModel" required disabled></select>
-        </div>
+        <div id="chat-model-options" hidden></div>
         <input id="chat-model-id" name="model" type="text" maxlength="200" autocomplete="off" spellcheck="false" required />
       </div>
       <p class="settings-field-error" role="alert"></p>
