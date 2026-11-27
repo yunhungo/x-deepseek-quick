@@ -147,6 +147,13 @@ export function mountServiceMenu(trigger, menu, providers, { onSelect, onSetting
   };
 }
 
+/**
+ * @param {Document} root
+ * @param {Array<{id: string, name: string, managed?: boolean}>} providers
+ * @param {{value: string, order: string[], save: (id: string) => Promise<unknown>,
+ *   saveOrder: (ids: string[]) => Promise<unknown>, open?: (id: string) => Promise<unknown>,
+ *   edit?: (profile: any, button: HTMLButtonElement) => void, showIcons?: boolean}} actions
+ */
 export function mountServiceSettings(root, providers, { value, save, order, saveOrder, open, edit = undefined, showIcons = false }) {
   const status = root.querySelector('[role="status"]');
   const list = root.querySelector('#settings-services');

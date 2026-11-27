@@ -70,7 +70,7 @@ test('Doubao link restoration uses optional permissions for the official hosts',
   assert.equal(restorableUrl(doubao, 'https://www.doubao.com.example.org/chat/123'), null);
 });
 
-test('the extension and desktop catalog contains exactly the two independently embedded providers', () => {
+test('the extension catalog contains exactly the two independently embedded providers', () => {
   assert.deepEqual(providers.map(({ id }) => id), ['deepseek', 'doubao']);
   const framePolicy = manifest.content_security_policy.extension_pages
     .split(';')

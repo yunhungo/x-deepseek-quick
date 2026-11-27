@@ -87,9 +87,7 @@
         "provider-catalog.js",
         "provider-routes.js",
         "provider-ui.js",
-        "settings.css",
-        "switcher.html",
-        "switcher.js"
+        "settings.css"
       ],
       "matches": ["http://*/*", "https://*/*"]
     }

@@ -21,84 +21,64 @@
   document.documentElement.append(host);
   const box = document.createElement('div');
   box.className = 'floating';
-  box.dataset.inactive = 'false';
   box.hidden = true;
   const frame = document.createElement('iframe');
   frame.title = 'DSQuick';
   // Keep media queries independent of the last explicit panel theme.
   frame.style.setProperty('color-scheme', 'light dark', 'important');
-  const rim = document.createElement('div');
-  rim.className = 'reopen-rim';
-  rim.setAttribute('aria-hidden', 'true');
-  rim.hidden = true;
-  const reopen = document.createElement('button');
-  reopen.type = 'button';
-  reopen.className = 'reopen-control';
-  reopen.textContent = 'DSQuick';
-  reopen.title = '展开 DSQuick';
-  reopen.setAttribute('aria-label', reopen.title);
-  reopen.hidden = true;
-  function reopenPanel() {
-    setInactive(false);
-    frame.focus({ preventScroll: true });
-  }
-  // Focusing the panel must leave any selected source text available to the chat.
-  rim.onmousedown = reopen.onmousedown = (event) => {
-    if (event.button === 0) event.preventDefault();
-  };
-  rim.onclick = reopenPanel;
-  reopen.onclick = reopenPanel;
-  box.append(frame, rim, reopen);
-  shadow.append(box);
-  let focusTimer;
-  let switchService;
-  let resumePanel = false;
-  function setInactive(inactive) {
-    if (!inactive) clearTimeout(focusTimer);
-    box.dataset.inactive = String(inactive);
-    syncInteraction();
-  }
+  const dock = document.createElement('button');
+  dock.type = 'button';
+  dock.className = 'floating-toggle';
+  const icon = document.createElement('img');
+  icon.src = chrome.runtime.getURL('icons/32.png');
+  icon.alt = '';
+  dock.append(icon);
+  dock.hidden = true;
+  let enabled = false;
+  let pinned = false;
+  let frameFocusTimer;
   function syncInteraction() {
-    const inactive = box.dataset.inactive === 'true';
     box.dataset.picking = String(selecting);
-    box.inert = selecting;
-    frame.inert = inactive || selecting;
-    const hideRecovery = box.hidden || selecting || !inactive;
-    rim.hidden = hideRecovery;
-    reopen.hidden = hideRecovery;
+    box.inert = selecting || box.hidden;
+    dock.hidden = !enabled || selecting || box.style.visibility === 'hidden';
+    dock.title = box.hidden ? '展开 DSQuick' : '收起 DSQuick';
+    dock.setAttribute('aria-label', dock.title);
+    dock.setAttribute('aria-expanded', String(!box.hidden));
+    // Chrome sends neither the outer pointer event nor a top-window blur when
+    // focus moves straight between two cross-origin frames. Only watch while dismissible.
+    const watchFrames = !pinned && !box.hidden && !selecting && box.style.visibility !== 'hidden';
+    if (watchFrames && frameFocusTimer === undefined) {
+      frameFocusTimer = setInterval(() => {
+        if (document.hasFocus() && document.activeElement?.tagName === 'IFRAME')
+          dismissOnPagePress();
+      }, 150);
+    } else if (!watchFrames) {
+      clearInterval(frameFocusTimer);
+      frameFocusTimer = undefined;
+    }
   }
+  dock.onmousedown = (event) => { if (event.button === 0) event.preventDefault(); };
+  dock.onclick = () => {
+    box.hidden = !box.hidden;
+    syncInteraction();
+    if (!box.hidden) {
+      syncViewport();
+      frame.focus({ preventScroll: true });
+    } else dock.focus({ preventScroll: true });
+  };
+  box.append(frame);
+  shadow.append(box, dock);
   function insidePanel(event) {
     return (
       event.composedPath?.().includes(host) ||
       [host, box, frame].includes(event.target)
     );
   }
-  function focusChanged(event) {
-    if (!box.hidden && !selecting && !insidePanel(event)) setInactive(true);
+  function dismissOnPagePress() {
+    if (pinned || box.hidden || selecting || box.style.visibility === 'hidden') return;
+    box.hidden = true;
+    syncInteraction();
   }
-  window.addEventListener(
-    'pointerdown',
-    (event) => {
-      // Native page scrollbar drags count as scrolling, not leaving the panel.
-      if (
-        event.clientX >= document.documentElement.clientWidth ||
-        event.clientY >= document.documentElement.clientHeight
-      )
-        return;
-      focusChanged(event);
-    },
-    true,
-  );
-  window.addEventListener('focusin', focusChanged, true);
-  window.addEventListener('focus', () => clearTimeout(focusTimer));
-  window.addEventListener('blur', () => {
-    clearTimeout(focusTimer);
-    // Entering either nested iframe also blurs this window; document.hasFocus
-    // stays true in that case. No scroll/wheel listener changes this state.
-    focusTimer = setTimeout(() => {
-      if (!box.hidden && !selecting && !document.hasFocus()) setInactive(true);
-    }, 0);
-  });
   const LAYOUT_VERSION = 2;
   let saveBoundsTimer;
   let defaultLayout = true;
@@ -194,7 +174,6 @@
     for (const property of ['left', 'top', 'width', 'height'])
       box.style.removeProperty(property);
     syncViewport();
-    setInactive(false);
     return chrome.storage.local.set({ floatingBounds: null });
   }
   const boundsObserver = new ResizeObserver(() => {
@@ -208,10 +187,13 @@
       if (
         box.hidden ||
         selecting ||
-        (event.button ?? 0) !== 0 ||
-        !insidePanel(event)
+        (event.button ?? 0) !== 0
       )
         return;
+      if (!insidePanel(event)) {
+        dismissOnPagePress();
+        return;
+      }
       const bounds = box.getBoundingClientRect();
       const right = bounds.left + bounds.width;
       const bottom = bounds.top + bounds.height;
@@ -336,8 +318,8 @@
   function stop() {
     selecting = false;
     pointer = undefined;
-    syncInteraction();
     box.style.visibility = '';
+    syncInteraction();
     cancelAnimationFrame(raf);
     mark.remove();
     hint.remove();
@@ -377,9 +359,7 @@
     });
   }
   function cancelPick() {
-    // Collapse before restoring the panel so the first click hits the page.
     stop();
-    if (!box.hidden) setInactive(true);
     chrome.runtime.sendMessage({ type: 'capture-cancelled' }).catch(() => {});
   }
   function pickPointerDown(event) {
@@ -411,7 +391,10 @@
     const rect = selected.getBoundingClientRect();
     const payload = snapshot(selected);
     stop();
-    if (selected.tagName === 'IMG') box.style.visibility = 'hidden';
+    if (selected.tagName === 'IMG') {
+      box.style.visibility = 'hidden';
+      syncInteraction();
+    }
     chrome.runtime
       .sendMessage({
         type: 'capture',
@@ -431,34 +414,42 @@
       .catch(() => {});
     // Restored after capture acknowledgement, not a timing assumption.
   }
+  // A modifier can be released over the source page before the picker takes focus.
+  const releasedModifiers = new Map();
+  window.addEventListener('keyup', (event) => {
+    if (event.isTrusted && ['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) {
+      releasedModifiers.set(event.key, Date.now());
+    }
+  }, true);
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
-    if (message.type === 'cycle-provider') {
-      if (selecting) cancelPick();
-      switchService ??= attachServiceSwitcher(shadow, {
-        onOpen() {
-          resumePanel = !box.hidden && !frame.inert;
-          if (resumePanel) setInactive(true);
-        },
-        onClose(restoreFocus) {
-          if (restoreFocus && resumePanel && !box.hidden) setInactive(false);
-          resumePanel = false;
-        },
-      });
-      switchService.open(message.service, message.held);
+    if (message.type === 'floating-pin') {
+      if (typeof message.pinned === 'boolean') {
+        pinned = message.pinned;
+        syncInteraction();
+      }
+      reply({ pinned });
+      return;
+    }
+    if (message.type === 'picker-modifiers') {
+      reply({ released: message.held.some((key) => releasedModifiers.get(key) >= message.started) });
+      return;
     }
     if (message.type === 'show-floating') {
-      switchService?.close();
       if (!frame.getAttribute('src'))
         frame.src = `${panelURL}?floating=1&source=${message.tabId}`;
-      box.hidden = Boolean(message.toggle && !box.hidden && !frame.inert);
-      setInactive(false);
-      if (!box.hidden) syncViewport();
+      enabled = true;
+      box.hidden = Boolean(message.toggle && !box.hidden);
+      if (selecting) cancelPick();
+      syncInteraction();
+      if (!box.hidden) {
+        syncViewport();
+        if (document.activeElement?.tagName === 'IFRAME') frame.focus({ preventScroll: true });
+      }
     }
     if (message.type === 'hide-floating') {
-      switchService?.close();
+      enabled = false;
       box.hidden = true;
-      setInactive(false);
       stop();
     }
     if (
@@ -466,7 +457,10 @@
       ['light', 'dark'].includes(message.scheme)
     )
       frame.style.setProperty('color-scheme', 'light dark', 'important');
-    if (message.type === 'restore') box.style.visibility = '';
+    if (message.type === 'restore') {
+      box.style.visibility = '';
+      syncInteraction();
+    }
     if (message.type === 'cancel-pick') stop();
     if (message.type === 'reset-floating') {
       resetBounds().then(
@@ -488,7 +482,6 @@
       saveBounds();
     }
     if (message.type === 'pick') {
-      switchService?.close();
       stop();
       selecting = true;
       if (document.activeElement === host) frame.blur();
@@ -511,9 +504,10 @@
     reply({});
   });
   window.addEventListener('pagehide', () => {
-    switchService?.close();
     stop();
     clearTimeout(saveBoundsTimer);
-    clearTimeout(focusTimer);
+    clearInterval(frameFocusTimer);
+    frameFocusTimer = undefined;
   });
+  window.addEventListener('pageshow', syncInteraction);
 })();

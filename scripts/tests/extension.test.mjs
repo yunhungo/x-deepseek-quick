@@ -12,7 +12,6 @@ const selection = await import('../../extension/page-selection.js');
 const authContract = await import('../../extension/auth-session.js');
 const { chatSettingsUrl, workspaceUrl } = await import('../../extension/workspace-service.js');
 const testChatId = 'workspace:3198104a-7d40-4915-b0a6-08036cb211d8';
-const { selectionKey } = await import('../../extension/provider-sessions.js');
 const workerSource = (
   await readFile(new URL('../../extension/worker.js', import.meta.url), 'utf8')
 )
@@ -65,6 +64,7 @@ function worker(selectedText = '') {
         },
       },
       id: 'test-id',
+      sendMessage: async (message) => { calls.push(['runtime', message]); },
       getURL: (path) => `chrome-extension://test-id/${path}`,
       onMessage: {
         addListener: (fn) => {
@@ -80,6 +80,7 @@ function worker(selectedText = '') {
       },
     },
     commands: {
+      getAll: async () => [{ name: 'cycle-provider', shortcut: 'Ctrl+M' }],
       onCommand: {
         addListener: (fn) => {
           handlers.command = fn;
@@ -128,7 +129,6 @@ function worker(selectedText = '') {
   };
   vm.runInNewContext(workerSource, {
     createProviderSessions: () => ({ sourceFor: async (id) => id }),
-    selectionKey,
     getChat: async (id) => id === testChatId ? { id } : null,
     chatSettingsUrl, workspaceUrl,
     providers: [],
@@ -146,15 +146,20 @@ function worker(selectedText = '') {
   return { calls, handlers, message, state, rules };
 }
 
-test('service switcher opens custom chat only for a trusted source and a known service', async () => {
+test('service cycling is delivered once to the owning tab and panel mode after cold start', async () => {
   const w = worker();
-  const sender = { id: 'test-id', frameId: 0, tab: { id: 7 } };
-  const result = await w.message({ type: 'apply-provider-switch', service: testChatId }, sender);
-  assert.equal(result.ok, true, result.error);
-  assert.equal(w.state['service:7'], testChatId);
-  assert.equal((await w.message({ type: 'apply-provider-switch', service: 'unknown' }, sender)).ok, false);
-  assert.equal((await w.message({ type: 'apply-provider-switch', service: testChatId }, { ...sender, frameId: 1 })).ok, false);
-  assert.equal(w.state['service:7'], testChatId);
+  const owner = { id: 7, url: 'https://example.com/' };
+  await w.handlers.command('cycle-provider', owner);
+  await w.handlers.command('cycle-provider', owner);
+  const take = (url) => w.message({ type: 'take-picker' }, { id: 'test-id', url });
+  assert.equal((await take(owner.url)).ok, false);
+  assert.equal((await take('chrome-extension://test-id/panel.html?source=7')).picker, null);
+  assert.equal((await take('chrome-extension://test-id/panel.html?source=8&floating=1')).picker, null);
+  const url = 'chrome-extension://test-id/panel.html?source=7&floating=1';
+  const result = await take(url);
+  assert.equal(result.picker.steps, 2);
+  assert.deepEqual([...result.picker.held], ['Control']);
+  assert.equal((await take(url)).picker, null);
 });
 const panel = {
   id: 'test-id',
@@ -404,6 +409,8 @@ function sourceContext(previousHosts = []) {
     ResizeObserver: class {
       observe() {}
     },
+    setInterval() { return 1; },
+    clearInterval() {},
     cancelAnimationFrame() {},
     requestAnimationFrame(callback) { animationFrame = callback; },
     clearTimeout,
@@ -420,8 +427,7 @@ function sourceContext(previousHosts = []) {
     host,
     box,
     frame: box.children[0],
-    reopen: box.children.find((item) => item.className === 'reopen-control'),
-    rim: box.children.find((item) => item.className === 'reopen-rim'),
+    dock: host.shadow.children.find((item) => item.className === 'floating-toggle'),
     sent,
     setHovered(value) {
       hovered = value;
@@ -437,29 +443,13 @@ function sourceContext(previousHosts = []) {
     },
   };
 }
-test('the floating frame stays visible and lets the page receive hit tests during selection', async () => {
+test('element capture temporarily hides both panel and dock and restores the previous presentation', () => {
   const source = sourceContext();
   source.message('show-floating');
-  source.dispatch('pointerdown', { clientX: 620, clientY: 180 });
-  assert.equal(source.box.hidden, false);
-  assert.equal(source.box.dataset.inactive, 'true');
-  assert.equal(source.frame.inert, true);
-  assert.equal(source.rim.hidden, false);
-  assert.equal(source.reopen.hidden, false);
-  for (const control of [source.rim, source.reopen]) {
-    let prevented = false;
-    control.onmousedown({ button: 0, preventDefault() { prevented = true; } });
-    assert.equal(prevented, true);
-  }
-  source.rim.onclick();
-  assert.equal(source.frame.inert, false);
-  assert.equal(source.rim.hidden, true);
   source.message('pick');
   assert.equal(source.box.dataset.picking, 'true');
   assert.equal(source.box.inert, true);
-  assert.equal(source.box.style.visibility, '');
-  assert.equal(source.reopen.hidden, true);
-  assert.equal(source.rim.hidden, true);
+  assert.equal(source.dock.hidden, true);
   source.setHovered({
     tagName: 'P', closest: () => null,
     getBoundingClientRect: () => ({ left: 32, top: 41, width: 170, height: 50 }),
@@ -475,16 +465,34 @@ test('the floating frame stays visible and lets the page receive hit tests durin
   assert.equal(source.box.inert, false);
 });
 
-test('reopening the floating panel cancels a pending window blur', async () => {
+test('page press collapses only unpinned chat and leaves the original page event intact', () => {
   const source = sourceContext();
-  source.message('show-floating');
-  source.dispatch('pointerdown', { clientX: 620, clientY: 180 });
+  const clickPage = () => source.dispatch('pointerdown', { target: {}, button: 0,
+    preventDefault: () => assert.fail('page control lost its click'),
+    stopPropagation: () => assert.fail('page control lost its click'),
+  });
+  source.message('show-floating', { tabId: 7 });
+  const url = source.frame.src;
   source.setFocus(false);
   source.dispatch('blur');
-  source.reopen.onclick();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(source.box.dataset.inactive, 'false');
-  assert.equal(source.frame.inert, false);
+  source.draw();
+  assert.equal(source.box.hidden, false);
+  clickPage();
+  assert.equal(source.box.hidden, true);
+  assert.equal(source.dock.hidden, false);
+  source.dock.onclick();
+  source.message('floating-pin', { pinned: true });
+  clickPage();
+  assert.equal(source.box.hidden, false);
+  source.dock.onclick();
+  source.dock.onclick();
+  clickPage();
+  assert.equal(source.box.hidden, false);
+  source.message('floating-pin', { pinned: false });
+  assert.equal(source.box.hidden, false);
+  clickPage();
+  assert.equal(source.box.hidden, true);
+  assert.equal(source.frame.src, url);
 });
 
 test('fresh injection removes only floating panels left by a previous extension context', () => {
@@ -502,11 +510,10 @@ test('fresh injection removes only floating panels left by a previous extension 
   assert.equal(website.removed, false);
   source.message('show-floating');
   source.dispatch('pointerdown', { clientX: 620, clientY: 180 });
-  assert.equal(source.rim.hidden, false);
+  assert.equal(source.dock.hidden, false);
   source.message('hide-floating');
   assert.equal(source.box.hidden, true);
-  assert.equal(source.rim.hidden, true);
-  assert.equal(source.reopen.hidden, true);
+  assert.equal(source.dock.hidden, true);
 });
 test('Escape removes selection interceptors and selection can start again', async () => {
   const { listeners, message } = sourceContext();
@@ -1231,34 +1238,26 @@ test('popup completion never reopens a side panel from the worker', async () => 
   }
 });
 
-test('the collapsed panel releases mouse and keyboard until deliberately reopened', () => {
-  const { message, dispatch, box, frame, host, reopen } = sourceContext();
-  message('show-floating');
-  assert.equal(frame.inert, false);
-  assert.equal(reopen.hidden, true);
-  const outside = { target: {}, clientX: 600, clientY: 100 };
-
-  dispatch('wheel', outside);
-  dispatch('pointerdown', { ...outside, clientX: 1200 });
-  assert.equal(frame.inert, false, 'scrollbar interaction leaves the open panel alone');
-
-  dispatch('pointerdown', outside);
-  assert.equal(frame.inert, true);
-  assert.equal(box.inert, false, 'the collapsed outline stays available');
-  assert.equal(reopen.hidden, false);
-  dispatch('pointerover', { target: host });
-  dispatch('focusin', { target: host });
-  assert.equal(frame.inert, true, 'passing over the dock does not cover the webpage again');
-
-  reopen.onclick();
-  assert.equal(frame.inert, false);
-  dispatch('focusin', outside);
-  message('show-floating', { toggle: true });
-  assert.equal(frame.inert, false);
-  assert.equal(box.hidden, false, 'the shortcut restores a collapsed panel');
-
+test('the fixed dock and the shortcut toggle the same panel without unloading its chat', () => {
+  const { message, dispatch, box, frame, dock } = sourceContext();
+  message('show-floating', { tabId: 7 });
+  const src = frame.src;
+  dock.onclick();
+  assert.equal(box.hidden, true);
+  assert.equal(dock.hidden, false);
+  assert.equal(dock.getAttribute('aria-expanded'), 'false');
+  dispatch('focusin', { target: {} });
+  assert.equal(box.hidden, true);
+  dock.onclick();
+  assert.equal(box.hidden, false);
+  assert.equal(src, frame.src);
+  message('show-floating', { toggle: true, tabId: 7 });
+  assert.equal(box.hidden, true);
+  message('show-floating', { toggle: true, tabId: 7 });
+  assert.equal(box.hidden, false);
   message('hide-floating');
-  assert.equal(reopen.hidden, true);
+  assert.equal(dock.hidden, true);
+  assert.equal(box.hidden, true);
 });
 
 test('clicking a page control exits element capture and keeps the original click', () => {
@@ -1277,28 +1276,8 @@ test('clicking a page control exits element capture and keeps the original click
   };
   context.dispatch('pointerdown', event);
   assert.equal(context.listeners.get('click').size, 0);
-  assert.equal(context.frame.inert, true);
+  assert.equal(context.box.inert, false);
   assert.equal(context.sent.at(-1).type, 'capture-cancelled');
-});
-
-test('nested iframe focus preserves the panel but app focus loss releases the page', async () => {
-  const context = sourceContext();
-  const { message, dispatch, document, frame, host } = context;
-  message('show-floating');
-  document.activeElement = host;
-  dispatch('blur');
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal(frame.inert, false);
-  context.setFocus(false);
-  dispatch('blur');
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal(frame.inert, true);
-  context.setFocus(true);
-  dispatch('focus');
-  assert.equal(frame.inert, true);
-  message('show-floating');
-  assert.equal(frame.inert, false);
-  dispatch('pagehide');
 });
 
 test('embedded website switches both ways only for trusted panel theme messages', () => {

@@ -11,7 +11,7 @@ import {
 } from './auth-session.js';
 import { openFixedPanel } from './panel-opening.js';
 import { readPageSelection } from './page-selection.js';
-import { createProviderSessions, selectionKey } from './provider-sessions.js';
+import { createProviderSessions } from './provider-sessions.js';
 import { providers } from './provider-catalog.js';
 import { restorableUrl } from './provider-routes.js';
 import { getChat } from './api-keys.js';
@@ -277,6 +277,42 @@ async function openCapture(
     throw error;
   }
 }
+// Keep early key presses until the panel has mounted. Only its owning tab and mode can claim them.
+const pendingPickers = new Map();
+async function openServicePicker(tab) {
+  const started = Date.now();
+  let mode = preferredMode;
+  // Only independently opened provider tabs have a recorded owner.
+  const managedSite = providers.some((provider) => provider.id !== 'deepseek' && restorableUrl(provider, tab.url));
+  const source = managedSite ? await providerSessions.sourceFor(tab.id) : tab.id;
+  const owner = source === tab.id ? tab : await chrome.tabs.get(source);
+  if (source !== tab.id) {
+    await chrome.tabs.update(source, { active: true });
+    await chrome.windows.update(owner.windowId, { focused: true });
+  }
+  const opening = activate(owner, mode).catch(async (error) => {
+    if (mode !== 'fixed') throw error;
+    // A delayed command from a linked provider tab can outlive Chrome's opening gesture.
+    const existing = await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'],
+      documentUrls: [chrome.runtime.getURL(`panel.html?source=${source}`)] });
+    if (existing.length) return;
+    mode = 'floating';
+    await activate(owner, mode);
+  });
+  const [commands] = await Promise.all([chrome.commands.getAll(), opening]);
+  const key = `${source}:${mode}`;
+  const shortcut = commands.find(({ name }) => name === 'cycle-provider')?.shortcut ?? '';
+  const held = [];
+  if (/ctrl|⌃/i.test(shortcut)) held.push('Control');
+  if (/alt|option|⌥/i.test(shortcut)) held.push('Alt');
+  if (/command|cmd|search|⌘/i.test(shortcut)) held.push('Meta');
+  if (/shift|⇧/i.test(shortcut)) held.push('Shift');
+  const previous = pendingPickers.get(key);
+  const steps = previous && previous.expires > Date.now() ? previous.steps + 1 : 1;
+  pendingPickers.set(key, { held, steps, started, expires: Date.now() + 5000 });
+  // Existing panels consume now. A cold panel also checks once after installing its listener.
+  await chrome.runtime.sendMessage({ type: 'panel-picker-ready', tabId: source, mode }).catch(() => {});
+}
 chrome.commands.onCommand.addListener(async (command, eventTab) => {
   if (!['toggle', 'capture-selection', 'capture-page', 'cycle-provider'].includes(command))
     return;
@@ -285,21 +321,7 @@ chrome.commands.onCommand.addListener(async (command, eventTab) => {
     (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
   try {
     if (command === 'cycle-provider') {
-      const source = await providerSessions.sourceFor(tab.id);
-      const key = selectionKey(source);
-      const [session, settings, commands] = await Promise.all([
-        chrome.storage.session.get(key), chrome.storage.local.get('defaultProvider'),
-        chrome.commands.getAll(),
-        chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['source.js'] }),
-      ]);
-      const shortcut = commands.find(({ name }) => name === command)?.shortcut || '';
-      const held = [];
-      if (/ctrl|⌃/i.test(shortcut)) held.push('Control');
-      if (/alt|option|⌥/i.test(shortcut)) held.push('Alt');
-      if (/command|cmd|search|⌘/i.test(shortcut)) held.push('Meta');
-      await chrome.tabs.sendMessage(tab.id, {
-        type: 'cycle-provider', service: session[key] ?? settings.defaultProvider, held,
-      });
+      await openServicePicker(tab);
     } else if (command === 'toggle') await activate(tab, preferredMode, true);
     else
       await openCapture(tab, command === 'capture-selection' ? 'pick' : 'page');
@@ -315,28 +337,6 @@ const trustedPanel = (sender) =>
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (['capture', 'capture-cancelled'].includes(message?.type)) return;
   const run = async () => {
-    if (message?.type === 'apply-provider-switch') {
-      if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab?.id)
-        throw new Error('无效的切换来源');
-      const source = await providerSessions.sourceFor(sender.tab.id);
-      const provider = providers.find(({ id }) => id === message.service);
-      if (!provider && !await getChat(message.service)) throw new Error('无效的服务');
-      const key = selectionKey(source);
-      const tab = await chrome.tabs.get(source);
-      if (source !== sender.tab.id) {
-        await chrome.tabs.update(source, { active: true });
-        await chrome.windows.update(tab.windowId, { focused: true });
-      }
-      try {
-        await activate(tab, preferredMode);
-      } catch (error) {
-        if (preferredMode !== 'fixed') throw error;
-        // Chrome may refuse to open a side panel without a direct gesture.
-        await activate(tab, 'floating');
-      }
-      await chrome.storage.session.set({ [key]: message.service });
-      return {};
-    }
     if (
       ['auth-connect', 'auth-forget', 'auth-client-status'].includes(
         message?.type,
@@ -416,6 +416,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     const tabId = controls
       ? message.tabId
       : Number(new URL(sender.url).searchParams.get('source'));
+    if (message.type === 'take-picker' && trustedPanel(sender)) {
+      const floating = new URL(sender.url).searchParams.has('floating');
+      const key = `${tabId}:${floating ? 'floating' : 'fixed'}`;
+      const pending = pendingPickers.get(key);
+      pendingPickers.delete(key);
+      return { picker: pending?.expires > Date.now() ? pending : null };
+    }
     if (message.type === 'open-workspace') {
       const source = Number.isInteger(tabId) && tabId > 0
         ? await chrome.tabs.get(tabId).catch(() => null)
@@ -510,6 +517,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 
 // Source-tab metadata has the same lifetime as its browser tab.
 chrome.tabs.onRemoved.addListener((tabId) => {
+  pendingPickers.delete(`${tabId}:floating`);
+  pendingPickers.delete(`${tabId}:fixed`);
   prepareEmbed(tabId, true).catch(() => {});
   chrome.storage.session.remove(`route:${tabId}`).catch(() => {});
 });

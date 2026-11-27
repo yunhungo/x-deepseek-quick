@@ -203,9 +203,12 @@ iframe[hidden] {
   width: 18px;
   height: 18px;
 }
-.workspace-page[aria-pressed='true'] {
+.icon-button[aria-pressed='true'] {
   background: var(--hover);
   color: var(--service-focus);
+}
+#pin[aria-pressed='true'] .ui-icon {
+  fill: currentColor;
 }
 .workspace-page:disabled {
   opacity: .55;
@@ -219,3 +222,19 @@ iframe[hidden] {
   display: block;
   flex: 0 0 24px;
 }
+
+#panel-picker {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(306px, calc(100% - 24px));
+  height: fit-content;
+  max-height: calc(100% - 24px);
+  padding: 6px;
+  border-radius: var(--service-r2);
+  background: var(--service-dialog);
+  color: var(--service-text);
+  box-shadow: var(--shadow);
+}
+#panel-picker::backdrop { background: transparent; }
+#panel-picker .service-option { min-height: 38px; }

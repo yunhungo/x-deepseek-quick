@@ -82,8 +82,10 @@
       </button>
       <button
         id="pin"
-        title="固定到侧栏"
-        aria-label="固定到侧栏"
+        title="固定悬浮窗"
+        aria-label="固定悬浮窗"
+        aria-pressed="false"
+        hidden
         class="icon-button"
       >
         <svg
@@ -97,7 +99,7 @@
           stroke-linecap="round"
           stroke-linejoin="round"
         >
-          <use href="icons.svg#open"></use>
+          <use href="icons.svg#pin"></use>
         </svg>
       </button>
       <button
@@ -175,6 +177,10 @@
         <span>深色</span><span class="check" aria-hidden="true">✓</span>
       </button>
     </div>
+    <dialog id="panel-picker" class="picker-dialog" aria-label="切换服务">
+      <div class="picker-services"></div>
+      <p class="picker-status" role="status"></p>
+    </dialog>
     <main>
       <iframe id="chat" title="DeepSeek" allow="clipboard-write"></iframe>
       <iframe id="provider-chat" title="豆包" referrerpolicy="no-referrer"

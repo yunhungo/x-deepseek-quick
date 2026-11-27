@@ -29,10 +29,6 @@
   pointer-events: none;
 }
 .floating {
-  --dsq-fade-duration: 150ms;
-  --dsq-fade-easing: ease-out;
-  --dsq-content-opacity: 1;
-  --dsq-backdrop-opacity: 1;
   --dsq-border: #8884;
   --dsq-shadow: 0 12px 40px #0004;
   position: fixed;
@@ -50,9 +46,6 @@
   border: 1px solid var(--dsq-border);
   border-radius: 16px;
   box-shadow: var(--dsq-shadow);
-  transition:
-    border-color var(--dsq-fade-duration) var(--dsq-fade-easing),
-    box-shadow var(--dsq-fade-duration) var(--dsq-fade-easing);
   z-index: 2147483646;
 }
 .floating::before {
@@ -63,112 +56,38 @@
   pointer-events: none;
   background: #80808018;
   backdrop-filter: blur(24px);
-  opacity: var(--dsq-backdrop-opacity);
-  transition: opacity var(--dsq-fade-duration) var(--dsq-fade-easing);
 }
-.floating:is([data-inactive='true'], [data-picking='true']) {
-  --dsq-content-opacity: 0;
-  --dsq-backdrop-opacity: 0;
-  --dsq-border: #777;
-  --dsq-shadow: 0 0 0 1px #ffffff80;
-  pointer-events: none;
-  resize: none;
-}
-.floating[hidden],
-.reopen-rim[hidden],
-.reopen-control[hidden] {
-  display: none;
-}
+.floating[data-picking='true'] { visibility: hidden; pointer-events: none; }
+.floating[hidden], .floating-toggle[hidden] { display: none; }
 .floating > iframe {
   position: relative;
   display: block;
-  opacity: var(--dsq-content-opacity);
-  transition: opacity var(--dsq-fade-duration) var(--dsq-fade-easing);
   width: 100%;
   height: 100%;
   border: 0;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .floating {
-    --dsq-fade-duration: 0ms;
-  }
-}
-
-.reopen-rim {
-  // Only the outline catches a click. The page stays interactive inside it.
-  --rim-size: 8px;
-  --rim-end: calc(100% - var(--rim-size));
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(evenodd,
-    0 0, 100% 0, 100% 100%, 0 100%, 0 0,
-    var(--rim-size) var(--rim-size),
-    var(--rim-end) var(--rim-size),
-    var(--rim-end) var(--rim-end),
-    var(--rim-size) var(--rim-end),
-    var(--rim-size) var(--rim-size)
-  );
-  pointer-events: auto;
-  cursor: pointer;
-}
-
-.reopen-control {
-  --dock-bg: #fafafaf0;
-  --dock-ink: #282828;
-  --dock-border: #20202026;
-  --dock-shadow: 0 4px 16px #0002;
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-start: 8px;
+.floating-toggle {
+  position: fixed;
+  inset-inline-end: 14px;
+  inset-block-end: 14px;
+  z-index: 2147483647;
   display: grid;
   place-items: center;
-  padding: 0 9px;
-  height: 32px;
-  border: 1px solid var(--dock-border);
-  border-radius: 10px;
-  background: var(--dock-bg);
-  color: var(--dock-ink);
-  font: 650 11px system-ui, sans-serif;
-  box-shadow: var(--dock-shadow);
-  backdrop-filter: blur(16px);
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #8885;
+  background: light-dark(#fff, #272727);
+  color-scheme: light dark;
+  box-shadow: 0 2px 10px #0002;
   cursor: pointer;
-  pointer-events: auto;
   user-select: none;
 }
-.reopen-control:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-@media (prefers-color-scheme: dark) {
-  .reopen-control {
-    --dock-bg: #262626ef;
-    --dock-ink: #ededed;
-    --dock-border: #ffffff29;
-    --dock-shadow: 0 4px 16px #0005;
-  }
-}
+.floating-toggle img { width: 23px; height: 23px; }
+.floating-toggle:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
 
-.switcher-backdrop {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  z-index: 2147483647;
-  pointer-events: none;
-}
-.switcher-backdrop[hidden],
-.switcher-backdrop iframe[hidden] {
-  display: none;
-}
-.switcher-backdrop iframe {
-  display: block;
-  width: min(306px, calc(100vw - 24px));
-  height: min(calc(18px + 41px * var(--dsquick-picker-rows)), calc(100dvh - 24px));
-  border: 0;
-  border-radius: 15px;
-  background: transparent;
-  backdrop-filter: blur(22px);
-  box-shadow: 0 10px 34px #0004;
-  pointer-events: auto;
+@media (max-width: 500px) {
+  // Keep the toggle clear of the composer's send action in a full-width panel.
+  .floating-toggle[aria-expanded='true'] { inset-block-end: 50%; }
 }

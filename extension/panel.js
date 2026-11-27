@@ -11,7 +11,7 @@ import {
   resolveScheme,
 } from './appearance.js';
 import { extensionVersion, providers } from './provider-catalog.js';
-import { mountServiceMenu } from './provider-ui.js';
+import { mountServiceMenu, mountServicePicker } from './provider-ui.js';
 import { providerName, restorableUrl } from './provider-routes.js';
 import { workspaceUrl, isChatId } from './workspace-service.js';
 import { listChats, watchChats } from './api-keys.js';
@@ -37,7 +37,7 @@ function configureGlass() {
 chat.addEventListener('load', configureGlass);
 let ready = false,
   timer,
-  requesting = false,
+  requesting = null,
   busy = false;
 const sourceTab = Number(new URLSearchParams(location.search).get('source'));
 const pending = [];
@@ -96,6 +96,57 @@ const serviceMenu = mountServiceMenu(
   },
 );
 serviceMenu.setOrder(providerOrder);
+const pickerDialog = document.querySelector('#panel-picker');
+let heldPickerKeys = [];
+let pickerGeneration = 0;
+const releasedInPanel = new Map();
+const panelPicker = mountServicePicker(pickerDialog, services, {
+  onConfirm: async (id) => {
+    await selectService(id);
+    pickerDialog.close();
+  },
+  onClose: () => pickerDialog.close(),
+});
+panelPicker.setOrder(providerOrder);
+pickerDialog.addEventListener('click', (event) => {
+  if (event.target !== pickerDialog) return;
+  const rect = pickerDialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom) pickerDialog.close();
+});
+window.addEventListener('keyup', (event) => {
+  if (event.isTrusted && ['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) {
+    releasedInPanel.set(event.key, Date.now());
+  }
+  if (!pickerDialog.open || !heldPickerKeys.includes(event.key)) return;
+  heldPickerKeys = [];
+  void panelPicker.confirm();
+}, true);
+async function consumePicker() {
+  const { picker } = await request('take-picker');
+  if (!picker) return;
+  const generation = ++pickerGeneration;
+  heldPickerKeys = picker.held;
+  if (pickerDialog.open) {
+    for (let i = 0; i < picker.steps; i++) panelPicker.advance();
+  } else {
+    pickerDialog.showModal();
+    panelPicker.begin(service, picker.steps);
+  }
+  const pageKeys = await chrome.tabs.sendMessage(sourceTab, {
+    type: 'picker-modifiers', held: picker.held, started: picker.started,
+  }, { frameId: 0 }).catch(() => null);
+  if (generation === pickerGeneration && pickerDialog.open && heldPickerKeys.length &&
+      (pageKeys?.released || heldPickerKeys.some((key) => releasedInPanel.get(key) >= picker.started))) {
+    heldPickerKeys = [];
+    void panelPicker.confirm();
+  }
+}
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (sender.id === chrome.runtime.id && message.type === 'panel-picker-ready' &&
+      message.tabId === sourceTab && message.mode === (floating ? 'floating' : 'fixed')) void act(consumePicker);
+});
+void act(consumePicker);
 let profileGeneration = 0;
 watchChats(async () => {
   const generation = ++profileGeneration;
@@ -103,6 +154,7 @@ watchChats(async () => {
   if (!chats || generation !== profileGeneration) return;
   services = [...providers, ...chats];
   serviceMenu.setProviders(services, providerOrder);
+  panelPicker.setProviders(services, providerOrder);
   renderService();
 });
 
@@ -142,9 +194,9 @@ function renderService() {
     openWebChat.title = `在官网打开${providerName(provider)}`;
     openWebChat.setAttribute('aria-label', openWebChat.title);
   }
-  for (const id of ['pick', 'page', 'login']) {
-    document.getElementById(id).hidden = chat.hidden;
-  }
+  document.getElementById('pick').hidden = !deepseekSelected && !inWorkspace;
+  document.getElementById('page').hidden = !deepseekSelected && !inWorkspace;
+  document.getElementById('login').hidden = !deepseekSelected;
 }
 
 async function loadDeepSeek() {
@@ -269,37 +321,85 @@ document.querySelector('#pick').onclick = () => capture('pick');
 document.querySelector('#page').onclick = () => capture('page');
 async function capture(type) {
   await act(async () => {
-    if (busy) throw new Error('请等待当前附件处理完成');
-    if (pending.length) {
+    if (requesting || (service === deepseek.id && busy)) throw new Error('请等待当前附件处理完成');
+    if (service === deepseek.id && pending.length) {
       await deliver();
       return;
     }
-    await request('source');
-    requesting = true;
-    selecting = type === 'pick';
-    const result = await request(type);
-    if (result.payload) {
-      requesting = false;
-      selecting = false;
-      const id = crypto.randomUUID();
-      pending.push({
-        id,
-        files: [
-          { name: `${id}.txt`, type: 'text/plain', text: result.payload.text },
-        ],
-      });
-      await deliver();
+    if (service !== deepseek.id && !isChatId(service)) throw new Error('当前聊天暂不支持网页附件');
+    const actions = workspaceActions.querySelector(`[data-chat-actions="${CSS.escape(service)}"]`);
+    const target = { service, type, actions, attach: actions?.attachCapture };
+    requesting = target;
+    try {
+      if (actions && !target.attach) {
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => {
+            actions.removeEventListener('composer-ready', ready);
+            reject(new Error('聊天尚未就绪，请重新添加附件'));
+          }, 8000);
+          function ready() { clearTimeout(timeout); resolve(); }
+          actions.addEventListener('composer-ready', ready, { once: true });
+        });
+        target.attach = actions.attachCapture;
+      }
+      if (requesting !== target || service !== target.service) return;
+      await request('source');
+      if (requesting !== target || service !== target.service) return;
+      selecting = type === 'pick';
+      const result = await request(type);
+      if (result.payload && requesting === target) {
+        requesting = null;
+        selecting = false;
+        await attachCapture(target, { type: 'text/plain', text: result.payload.text });
+      }
+    } catch (error) {
+      if (requesting === target) { requesting = null; selecting = false; }
+      throw error;
     }
   });
 }
-document.querySelector('#pin').hidden = true;
+
+async function attachCapture(target, file) {
+  if (target.service !== service) throw new Error('当前聊天已切换，请重新添加附件');
+  const image = file.type === 'image/png';
+  if (!image && (typeof file.text !== 'string' || file.text.length > 220000)) throw new Error('网页内容无效或过大');
+  const id = crypto.randomUUID();
+  const namedFile = { ...file, name: `${id}.${image ? 'png' : 'txt'}` };
+  if (isChatId(target.service)) {
+    if (!target.attach || target.actions.attachCapture !== target.attach)
+      throw new Error('当前会话已切换，请重新添加附件');
+    await target.attach(namedFile);
+    return;
+  }
+  pending.push({ id, files: [namedFile] });
+  await deliver();
+}
+if (floating) {
+  const pin = document.querySelector('#pin');
+  let updating = false;
+  async function updatePin(pinned) {
+    if (updating) return;
+    updating = true;
+    try {
+      const state = await chrome.tabs.sendMessage(sourceTab, { type: 'floating-pin', pinned }, { frameId: 0 });
+      if (typeof state?.pinned !== 'boolean') throw new Error('无法读取悬浮窗状态，请重新打开悬浮窗');
+      pin.setAttribute('aria-pressed', String(state.pinned));
+      pin.title = state.pinned ? '取消固定悬浮窗' : '固定悬浮窗';
+    } finally {
+      updating = false;
+    }
+  }
+  pin.hidden = false;
+  pin.onclick = () => act(() => updatePin(pin.getAttribute('aria-pressed') !== 'true'));
+  void act(() => updatePin());
+}
 document.querySelector('#close').hidden = !floating;
 document.querySelector('#close').onclick = () =>
   act(() => request('hide-floating'));
 function cancelSelection() {
+  requesting = null;
   if (!selecting) return;
   selecting = false;
-  requesting = false;
   act(() => request('cancel-pick'));
 }
 window.addEventListener('keydown', (event) => {
@@ -413,7 +513,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     !['capture', 'capture-cancelled'].includes(message.type)
   )
     return;
-  requesting = false;
+  const target = requesting;
+  requesting = null;
   selecting = false;
   if (message.type === 'capture-cancelled') return;
   act(async () => {
@@ -423,11 +524,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       message.payload.text.length > 220000
     )
       throw new Error('网页内容无效或过大');
-    const id = crypto.randomUUID();
     if (!message.imageRect) await request('restore');
-    const files = [
-      { name: `${id}.txt`, type: 'text/plain', text: message.payload.text },
-    ];
+    let file = { type: 'text/plain', text: message.payload.text };
     if (message.imageRect) {
       const r = message.imageRect;
       let image;
@@ -463,14 +561,9 @@ chrome.runtime.onMessage.addListener((message, sender) => {
           canvas.height,
         );
       bitmap.close();
-      files.splice(0, 1, {
-        name: `${id}.png`,
-        type: 'image/png',
-        data: canvas.toDataURL(),
-      });
+      file = { type: 'image/png', data: canvas.toDataURL() };
     }
-    pending.push({ id, files });
-    await deliver();
+    await attachCapture(target, file);
   });
 });
 window.addEventListener('pagehide', () => {
@@ -489,7 +582,6 @@ async function consumeCapture(task) {
   )
     return;
   await chrome.storage.session.remove(captureKey);
-  if (service !== deepseek.id) await selectService(deepseek.id);
   await capture(task.action);
 }
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -511,6 +603,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.providerOrder) {
     providerOrder = changes.providerOrder.newValue;
     serviceMenu.setOrder(providerOrder);
+    panelPicker.setOrder(providerOrder);
   }
 });
 consumeCapture((await chrome.storage.session.get(captureKey))[captureKey]);

@@ -127,6 +127,8 @@ function layout({ saved, deferred = false, visual } = {}) {
     clearTimeout(id) {
       timers.delete(id);
     },
+    setInterval() { return ++nextTimer; },
+    clearInterval() {},
     cancelAnimationFrame() {},
   };
   const visualListeners = new Map();
