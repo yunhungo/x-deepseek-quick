@@ -1,0 +1,35 @@
+/*
+ * @created 2026-11-27
+ * @description 紧凑附件列表及适配悬浮窗口的文件预览层
+ * @author yunhungo
+ */
+.chat-files { display: flex; flex-wrap: wrap; gap: 6px; min-inline-size: 0; }
+.chat-files:empty { display: none; }
+.chat-file { position: relative; inline-size: 226px; max-inline-size: 100%; border-radius: var(--radius-control); background: var(--canvas); border: 1px solid var(--line); }
+.chat-file > div:first-child, .chat-file .attachment-tile { width: 100%; max-width: none; background: transparent; border: 0; color: var(--ink); }
+.chat-file .attachment-tile { height: 50px; padding-inline: 10px; }
+.chat-file .attachment-icon { font-size: 26px; margin-inline-end: 9px; }
+.chat-file .attachment-name { font-size: 13px; line-height: 18px; color: var(--ink); }
+.chat-file .attachment-info { margin: 0; font-size: 11px; line-height: 16px; color: var(--muted); }
+.chat-file[data-removable='true'] { padding-inline-end: 24px; }
+.chat-file .file-open { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.chat-file .file-open:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.chat-file .file-remove { position: absolute; inset-inline-end: 1px; top: 50%; transform: translateY(-50%); inline-size: 26px; block-size: 28px; min-block-size: 28px; color: var(--muted); background: var(--canvas); }
+.file-remove .workspace-icon { inline-size: 13px; }
+.file-thumbnail { inline-size: 32px; block-size: 32px; object-fit: cover; border-radius: 5px; }
+.file-scrim, .file-dialog { position: fixed; z-index: 20; }
+.file-scrim { inset: 0; background: var(--scrim); pointer-events: auto; touch-action: none; }
+:root:has(.file-dialog) .conversation-feed { overflow: hidden; }
+.file-dialog { inset: 50% auto auto 50%; transform: translate(-50%,-50%); width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 13px; background: var(--canvas); box-shadow: var(--shadow); color: var(--ink); }
+.file-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.file-dialog header div { min-width: 0; }
+.file-dialog h2 { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.file-dialog header p { color: var(--muted); font-size: 12px; }
+.file-dialog header button { flex-shrink: 0; }
+.file-body { min-height: 0; overflow: auto; padding: 16px; overscroll-behavior: contain; }
+.file-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 ui-monospace, monospace; }
+.file-body img { display: block; max-width: 100%; max-height: calc(100dvh - 140px); margin: auto; object-fit: contain; }
+.preview-more { margin-block-start: 8px; color: var(--accent-text); }
+.attachment-info [role='alert'] { color: var(--error); }
+
+.attachment-pending { height: 50px; padding: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

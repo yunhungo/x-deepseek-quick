@@ -3,12 +3,14 @@
  * @description 复用 assistant-ui 输入框、发送和停止按钮并显示模型控件
  * @author yunhungo
  */
-import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react';
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { Connection, ThinkingLevel } from '../config';
+import { ComposerPrimitive, useAui, useAuiEvent, useAuiState } from '@assistant-ui/react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Draft } from '../Workspace/Workspace';
+import type { Connection, ServiceTier, ThinkingLevel } from '../config';
 import type { DiscoveredModel } from '../../model-catalog.js';
 import { ModelMenu } from '../ModelMenu/ModelMenu';
 import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
+import { ChatAttachment } from '../ChatAttachment/ChatAttachment';
 import './ChatComposer.scss';
 
 type Props = {
@@ -17,37 +19,83 @@ type Props = {
   catalog: DiscoveredModel[];
   levels: ThinkingLevel[];
   effort: ThinkingLevel;
+  canSearch: boolean;
+  webSearch: boolean;
+  onSearchChange: (enabled: boolean) => void;
+  canAccelerate: boolean;
+  serviceTier: ServiceTier;
   connected: boolean;
   locked: boolean;
   running: boolean;
   status: string;
-  initialDraft: string;
-  onDraftChange: (text: string) => void;
+  initialDraft?: Draft;
+  toolbarActions: Element | null;
+  onDraftChange: (draft: Draft) => void;
   onSettings: () => void;
   onModelChange: (connection: Connection) => void;
   onEffortChange: (effort: ThinkingLevel) => void;
+  onServiceTierChange: (tier: ServiceTier) => void;
 };
 
-export function ChatComposer({ connection, preferred, catalog, levels, effort, connected, locked, running, status, initialDraft, onDraftChange,
-  onSettings, onModelChange, onEffortChange }: Props) {
+export function ChatComposer({ connection, preferred, catalog, levels, effort, connected, locked, running, status, initialDraft, onDraftChange, toolbarActions,
+  canSearch, webSearch, onSearchChange, onSettings, onModelChange, onEffortChange, canAccelerate, serviceTier, onServiceTierChange }: Props) {
   const aui = useAui();
-  const draft = useAuiState((state) => state.composer.text);
+  const text = useAuiState((state) => state.composer.text);
+  const attachments = useAuiState((state) => state.composer.attachments);
+  const [attachmentError, setAttachmentError] = useState('');
+  useAuiEvent('composer.attachmentAddError', ({ reason, message }) => {
+    setAttachmentError(reason === 'not-accepted' ? '此聊天支持文本文件和常见图片。' : reason === 'adapter-error' && message.startsWith('文件过大') ? message : '无法读取这个附件，请重新选择。');
+  });
+  useEffect(() => {
+    if (!attachmentError) return;
+    const timeout = setTimeout(() => setAttachmentError(''), 5000);
+    return () => clearTimeout(timeout);
+  }, [attachmentError]);
   const draftToRestore = useRef(initialDraft);
   useLayoutEffect(() => {
-    if (draftToRestore.current) aui.composer().setText(draftToRestore.current);
-    draftToRestore.current = '';
+    const saved = draftToRestore.current;
+    draftToRestore.current = undefined;
+    if (!saved) return;
+    const composer = aui.composer();
+    if (saved.text) composer.setText(saved.text);
+    for (const file of saved.files) void composer.addAttachment(file).catch(() => {});
   }, [aui]);
-  useEffect(() => onDraftChange(draft), [draft, onDraftChange]);
+  useEffect(() => onDraftChange({ text, files: attachments.flatMap((item) => item.file ? [item.file] : []) }),
+    [text, attachments, onDraftChange]);
+  useLayoutEffect(() => {
+    if (!toolbarActions) return;
+    async function attach(file: { type: string; data?: string; text?: string; name: string }) {
+      const blob = file.data ? await (await fetch(file.data)).blob() : new Blob([file.text ?? ''], { type: 'text/plain' });
+      if (slot.attachCapture !== attach) throw new Error('会话已切换，请重新添加附件');
+      await aui.composer().addAttachment(new File([blob], file.name, { type: blob.type }));
+    }
+    const slot = toolbarActions as Element & { attachCapture?: typeof attach };
+    slot.attachCapture = attach;
+    slot.dispatchEvent(new Event('composer-ready'));
+    return () => { delete slot.attachCapture; };
+  }, [aui, toolbarActions]);
 
   return (
     <ComposerPrimitive.Root className='chat-composer'>
-      <ComposerPrimitive.Input aria-label='消息' placeholder='输入消息…' rows={1} maxLength={12000}
+      <div className='chat-files composer-attachments'>
+        <ComposerPrimitive.Attachments>{() => <ChatAttachment removable />}</ComposerPrimitive.Attachments>
+      </div>
+      <ComposerPrimitive.Input aria-label='消息' placeholder='输入消息…' rows={1}
         unstable_insertNewlineOnTouchEnter addAttachmentOnPaste={false} />
       <div className='composer-toolbar'>
-        {status && <span className='composer-status' role='status'>{status}</span>}
+        <ComposerPrimitive.AddAttachment multiple className='icon-control quiet-control' aria-label='添加文件' title='添加文件' disabled={locked}>
+          <WorkspaceIcon name='plus' />
+        </ComposerPrimitive.AddAttachment>
+        {canSearch && <button type='button' className='icon-control quiet-control search-toggle'
+          aria-label='联网搜索' aria-pressed={webSearch}
+          title={webSearch ? '自动联网搜索 · 点击关闭' : '开启自动联网搜索'}
+          disabled={locked || !connected} onClick={() => onSearchChange(!webSearch)}>
+          <WorkspaceIcon name='globe' />
+        </button>}
+        {(attachmentError || status) && <span className='composer-status' role='status'>{attachmentError || status}</span>}
         <div className='composer-actions'>
           <ModelMenu connection={connection} preferred={preferred} catalog={catalog} levels={levels} effort={effort} disabled={locked}
-            onSettings={onSettings}
+            canAccelerate={canAccelerate} serviceTier={serviceTier} onServiceTierChange={onServiceTierChange} onSettings={onSettings}
             onModelChange={onModelChange} onEffortChange={onEffortChange} />
           {running ? (
             <ComposerPrimitive.Cancel className='icon-control composer-stop' aria-label='停止' title='停止'>

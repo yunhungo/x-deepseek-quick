@@ -5,13 +5,15 @@
  */
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { fileCardStyles } from './file-card-styles.mjs';
 import { compile } from 'sass';
 import { build } from 'vite';
 const extensionRoot = new URL('../extension/', import.meta.url);
 const output = new URL('../extension/dist/', import.meta.url);
+// Extension CSP permits local stylesheets. Extract the library's FileCard CSS at build time.
 await mkdir(new URL('icons/', output), { recursive: true });
 // Remove the retired debugger module from this fixed build output.
-await Promise.all(['accessibility.js', 'api-key-settings.js'].map((file) =>
+await Promise.all(['accessibility.js', 'api-key-settings.js', 'switcher.js', 'switcher.html'].map((file) =>
   rm(new URL(file, output), { force: true })));
 for (const file of [
   'manifest.json',
@@ -23,8 +25,8 @@ for (const file of [
   'workspace-service.js',
   'workspace-settings.js',
   'api-keys.js',
+  'chat-host.js',
   'model-catalog.js',
-  'switcher.js',
   'plugin-notice.js',
   'panel.html',
   'panel.js',
@@ -57,19 +59,9 @@ await writeFile(new URL('settings.css', output),
 const settings = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const chatSettings = await readFile(new URL('chat-settings.html', extensionRoot), 'utf8');
 await writeFile(new URL('settings.html', output), settings
-  .replace('class="settings-page"', 'class="settings-page extension-settings"')
-  .replace('<h2 id="settings-title">默认服务</h2>', `<div class="settings-heading">
-        <h2 id="settings-title">聊天入口</h2>
-        <button id="add-chat" class="settings-text-button" type="button" aria-haspopup="dialog">＋ 添加聊天</button>
-      </div>`)
-  .replace('aria-labelledby="settings-title"></div>', 'aria-label="默认服务"></div>')
   .replace('/shared/provider-ui.scss', 'settings.css')
   .replace('/src/main.ts', 'settings.js')
   .replace('</body>', `${chatSettings}\n  </body>`));
-await writeFile(new URL('switcher.html', output), settings
-  .replace('/shared/provider-ui.scss', 'settings.css')
-  .replace('/src/main.ts', 'switcher.js'));
-const switcherSource = await readFile(new URL('../extension/switcher-source.js', import.meta.url), 'utf8');
 const sourceScript = await readFile(
   new URL('../extension/source.js', import.meta.url),
   'utf8',
@@ -79,10 +71,10 @@ const sourceStyles = compile(
 ).css;
 await writeFile(
   new URL('source.js', output),
-  `${switcherSource}\n${sourceScript.replace(
+  sourceScript.replace(
     "'__DSQUICK_SOURCE_STYLE__'",
     JSON.stringify(sourceStyles),
-  )}`,
+  ),
 );
 for (const surface of ['panel', 'controls']) {
   await writeFile(
@@ -112,12 +104,25 @@ await build({
   configFile: false,
   publicDir: false,
   base: './',
+  plugins: [{
+    name: 'attachment-styles',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'workspace-assets/file-card.css', source: fileCardStyles });
+    },
+    transformIndexHtml() {
+      return [{ tag: 'link', attrs: { rel: 'stylesheet', href: './workspace-assets/file-card.css' }, injectTo: 'head' }];
+    },
+  }],
   build: {
     outDir: fileURLToPath(output),
     emptyOutDir: false,
     target: 'chrome116',
     rolldownOptions: {
-      input: fileURLToPath(new URL('workspace.html', extensionRoot)),
+      preserveEntrySignatures: 'exports-only',
+      input: [
+        fileURLToPath(new URL('workspace.html', extensionRoot)),
+        fileURLToPath(new URL('workspace/SettingsSelect/SettingsSelect.tsx', extensionRoot)),
+      ],
       output: {
         entryFileNames: 'workspace-assets/[name].js',
         chunkFileNames: 'workspace-assets/[name].js',

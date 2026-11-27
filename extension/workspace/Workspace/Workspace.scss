@@ -70,11 +70,15 @@ button:disabled { opacity: .53; cursor: default; }
 .workspace { block-size: 100dvh; min-block-size: 340px; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
 :root[data-embedded='true'] .workspace { min-block-size: 0; }
 .workspace-loading { grid-column: 1 / -1; align-self: center; justify-self: center; }
-.history-back, .history-open { display: none; }
-@media (max-width: 700px) {
+.history-open, .history-popover { display: none; }
+@mixin history-overlay {
   .workspace { grid-template-columns: minmax(0, 1fr); }
-  .workspace[data-history='false'] > .conversation-sidebar,
-  .workspace[data-history='true'] > .conversation { display: none; }
-  .history-back, .history-open { display: inline-flex; }
+  .workspace > .conversation-sidebar { display: none; }
+  .history-open { display: inline-flex; }
+  .history-popover { display: grid; }
+}
+:root[data-embedded='true'] { @include history-overlay; }
+@media (max-width: 700px) {
+  @include history-overlay;
 }
 @media (max-width: 380px) { :root { --reading-gutter: 12px; } }

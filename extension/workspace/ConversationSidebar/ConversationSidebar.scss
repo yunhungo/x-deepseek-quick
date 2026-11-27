@@ -7,7 +7,6 @@
 .sidebar-header { display: flex; align-items: center; gap: 7px; padding-inline: 7px 0; min-block-size: 36px; }
 .sidebar-brand { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 700; letter-spacing: -.035em; }
 .sidebar-header img { flex-shrink: 0; object-fit: contain; }
-.history-back { margin-inline-start: auto; }
 .sidebar-list { min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 9px; }
 .sidebar-new { justify-content: flex-start; min-block-size: 38px; background: var(--selected); border: 0; color: var(--accent-text); font-weight: 650; }
 .sidebar-list h2 { font-size: 12px; font-weight: 600; color: var(--muted); padding: 9px 8px 0; }
@@ -24,4 +23,27 @@
 .history-delete .workspace-icon { inline-size: 14px; block-size: 14px; }
 .sidebar-error { padding-inline: 7px; }
 .sidebar-settings { justify-content: flex-start; border-radius: 0; border-block-start-color: var(--line); min-block-size: 43px; }
-@media (max-width: 700px) { .conversation-sidebar { border-inline-end: 0; } .history-delete { opacity: .8; } }
+.history-popover {
+  inline-size: min(264px, var(--radix-popover-content-available-width));
+  max-block-size: min(360px, var(--radix-popover-content-available-height));
+  min-block-size: 0;
+  border-radius: 11px;
+  box-shadow: var(--shadow);
+  outline: none;
+}
+.history-popover .conversation-sidebar {
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+  background: var(--canvas);
+}
+.history-popover .conversation-sidebar:has(.sidebar-error) { grid-template-rows: minmax(0, 1fr) auto auto; }
+.history-popover .sidebar-list { gap: 4px; }
+.history-popover .sidebar-new { background: transparent; }
+.history-popover .sidebar-list h2 { padding-block-start: 2px; }
+.history-popover .sidebar-settings { min-block-size: 34px; }
+@media (hover: none) { .history-delete { opacity: .8; } }
+
+.history-select time { flex-shrink: 0; margin-inline-start: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }

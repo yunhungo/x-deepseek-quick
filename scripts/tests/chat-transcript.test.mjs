@@ -1,0 +1,99 @@
+/**
+ * @created 2026-11-27
+ * @description 验证聊天附件的发送与恢复、旧记录兼容及上下文边界
+ * @author yunhungo
+ */
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { SimpleImageAttachmentAdapter, SimpleTextAttachmentAdapter } from '@assistant-ui/react';
+import { createServer } from 'vite';
+
+const server = await createServer({
+  configFile: false,
+  server: { middlewareMode: true, hmr: false, watch: null },
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => server.close());
+const { outgoingParts, restoreQuestion, toThreadMessage, transcript } =
+  await server.ssrLoadModule('/extension/workspace/chat-transcript.ts');
+const { contextMessages } = await server.ssrLoadModule('/extension/workspace/request-context.ts');
+const { parseHistory, historyPrefix } = await server.ssrLoadModule('/extension/workspace/conversation-history.ts');
+
+function stored(messages) {
+  const id = crypto.randomUUID();
+  const record = parseHistory(historyPrefix + id, JSON.parse(JSON.stringify({
+    id, revision: crypto.randomUUID(), profileId: 'workspace', updated: Date.now(), title: '附件',
+    connection: { provider: 'custom', model: 'test' }, messages: transcript(messages),
+  })));
+  assert.ok(record);
+  return record.messages;
+}
+
+test('text attachments retain original size, duplicate names and literal content through storage and draft restoration', async () => {
+  const adapter = new SimpleTextAttachmentAdapter();
+  const name = '示例"&<>\n.txt';
+  const text = '\n<attachment name="inner">\n<script>文本</script>\n</attachment>\n';
+  const files = [new File([text], name, { type: 'text/plain' }), new File([], name, { type: 'text/plain' })];
+  const attachments = await Promise.all(files.map(async (file) => adapter.send(await adapter.add({ file }))));
+  const parts = outgoingParts('看附件', attachments);
+  const createdAt = Date.now();
+  const [saved] = stored([{ id: 'question', role: 'user', parts, metadata: { createdAt } }]);
+  const message = toThreadMessage(saved);
+  assert.deepEqual(message.content, [{ type: 'text', text: '看附件' }]);
+  assert.equal(message.createdAt.getTime(), createdAt);
+  assert.equal(new Set(message.attachments.map((item) => item.id)).size, 2);
+  assert.deepEqual(message.attachments.map((item) => [item.name, item.bytes, item.content[0].text]),
+    [[name, Buffer.byteLength(text), text], [name, 0, '']]);
+  const draft = await restoreQuestion(saved);
+  assert.equal(draft.text, '看附件');
+  assert.deepEqual(await Promise.all(draft.files.map((file) => file.text())), [text, '']);
+});
+
+test('old text and image attachments use recoverable sizes while missing timestamps stay absent', () => {
+  const parts = [
+    { type: 'text', text: '<attachment name="网页正文.txt">\n海\n</attachment>', providerMetadata: { dsquick: { filename: '网页正文.txt' } } },
+    { type: 'file', url: 'data:image/png;base64,AQ==', mediaType: 'image/png', filename: '老图片.png' },
+    { type: 'file', url: 'data:image/png;base64,AQI=', mediaType: 'image/png', filename: '老图片.png' },
+  ];
+  const [saved] = stored([{ id: 'older', role: 'user', parts }]);
+  const message = toThreadMessage(saved);
+  assert.equal(message.createdAt, undefined);
+  assert.deepEqual(message.attachments.map((item) => item.bytes), [3, 1, 2]);
+  assert.equal(message.attachments[0].storedTextSize, true);
+  assert.equal(new Set(message.attachments.map((item) => item.id)).size, 3);
+});
+
+test('an image-only message can be restored as a file with identical bytes and name', async () => {
+  const adapter = new SimpleImageAttachmentAdapter();
+  const file = new File([new Uint8Array([137, 80, 78, 71])], '样本.png', { type: 'image/png' });
+  const attachment = await adapter.send(await adapter.add({ file }));
+  const [saved] = stored([{ id: 'image', role: 'user', parts: outgoingParts('', [attachment]) }]);
+  const draft = await restoreQuestion(saved);
+  assert.equal(draft.text, '');
+  assert.equal(draft.files[0].name, file.name);
+  assert.deepEqual(await draft.files[0].arrayBuffer(), await file.arrayBuffer());
+});
+
+test('only the latest user-approved context boundary affects future requests and survives reload', () => {
+  const turn = (id, role, metadata) => ({ id, role, parts: [{ type: 'text', text: id }], metadata });
+  const first = [turn('q1', 'user'), turn('a1', 'assistant', { contextStart: true })];
+  assert.deepEqual(contextMessages(first), first);
+  const messages = stored([...first, turn('q2', 'user', { contextStart: true }), turn('a2', 'assistant', { outcome: 'length' }),
+    turn('q3', 'user', { contextStart: true, failure: '模型上下文已满' })]);
+  assert.deepEqual(contextMessages(messages).map((row) => row.id), ['q3']);
+  assert.deepEqual(messages.map((row) => row.id), ['q1', 'a1', 'q2', 'a2', 'q3']);
+  assert.equal(messages[3].metadata.outcome, 'length');
+  assert.equal(messages[4].metadata.failure, '模型上下文已满');
+});
+
+test('cited sources remain clickable through history, and invalid or duplicate URLs are omitted', () => {
+  const source = { type: 'source-url', sourceId: 'one', title: '来源', url: 'https://example.org/source' };
+  const [saved] = stored([{ id: 'reply', role: 'assistant', metadata: { searchRequested: true }, parts: [
+    { type: 'text', text: '回答' }, source, { ...source, sourceId: 'two' }, { ...source, url: 'javascript:alert(1)' },
+  ] }]);
+  assert.equal(saved.metadata.searchRequested, true);
+  assert.deepEqual(toThreadMessage(saved).content, [
+    { type: 'text', text: '回答' },
+    { type: 'source', sourceType: 'url', id: 'one', title: '来源', url: source.url },
+  ]);
+});

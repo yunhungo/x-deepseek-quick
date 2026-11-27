@@ -1,0 +1,158 @@
+/**
+ * @created 2026-11-27
+ * @description 用真实服务商适配器验证搜索请求、流式引用和普通聊天的隔离
+ * @author yunhungo
+ */
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { createServer } from 'vite';
+
+const server = await createServer({
+  configFile: false, server: { middlewareMode: true, hmr: false, watch: null },
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => server.close());
+const { createAgent } = await server.ssrLoadModule('/extension/workspace/agent.ts');
+const citation = { title: '公告', url: 'https://example.org/news', start_index: 0, end_index: 2 };
+
+function responseStream(chunks) {
+  return new Response(chunks.map((chunk) => 'data: ' + JSON.stringify(chunk) + '\n\n').join(''), {
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
+
+for (const provider of ['openai', 'custom', 'anthropic']) {
+  for (const webSearch of [true, false]) {
+    test(provider + ' hosted search ' + (webSearch ? 'enabled' : 'disabled'), async (t) => {
+      let target;
+      let body;
+      t.mock.method(globalThis, 'fetch', async (input, init) => {
+        target = new URL(input);
+        body = JSON.parse(init.body);
+        if (provider === 'openai') return responseStream([
+          { type: 'response.output_item.added', output_index: 0, item: { type: 'message', id: 'msg_1' } },
+          { type: 'response.output_text.delta', item_id: 'msg_1', delta: '回答' },
+          ...(webSearch ? [{ type: 'response.output_text.annotation.added', annotation: { type: 'url_citation', ...citation } }] : []),
+          { type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'msg_1' } },
+          { type: 'response.completed', response: {} },
+        ]);
+        if (provider === 'custom') return responseStream([{ choices: [{ index: 0, delta: { content: '回答',
+          ...(webSearch && { annotations: [{ type: 'url_citation', url_citation: citation }] }),
+        }, finish_reason: 'stop' }] }]);
+        return responseStream([
+          { type: 'message_start', message: { id: 'msg_1', type: 'message', model: 'claude', role: 'assistant',
+            content: [], usage: { input_tokens: 1, output_tokens: 0 }, stop_reason: null, stop_sequence: null } },
+          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '回答' } },
+          { type: 'content_block_stop', index: 0 },
+          { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } },
+          { type: 'message_stop' },
+        ]);
+      });
+      const agent = await createAgent({ connection: { provider, model: 'gateway-model' }, baseURL: 'https://example.org/v1',
+        source: null, effort: 'off', serviceTier: 'auto', usePageSelection: false, webSearch }, 'fixture-key');
+      const result = await agent.stream({ prompt: '提问' });
+      const parts = [];
+      for await (const part of result.fullStream) {
+        if (part.type === 'error') throw part.error;
+        parts.push(part);
+      }
+      assert.equal(target.pathname, '/v1/' + ({ custom: 'chat/completions', openai: 'responses', anthropic: 'messages' })[provider]);
+      assert.ok(parts.some((part) => part.type === 'text-delta' && part.text === '回答'));
+      const tools = body.tools ?? [];
+      if (provider === 'custom') assert.deepEqual(body.web_search_options, webSearch ? {} : undefined);
+      else assert.equal(tools.some((tool) => tool.type.startsWith('web_search')), webSearch);
+      if (webSearch && provider === 'openai') assert.ok(body.tool_choice === 'auto' || body.tool_choice === undefined);
+      if (provider !== 'anthropic') assert.equal(parts.some((part) => part.type === 'source' && part.url === citation.url), webSearch);
+    });
+  }
+}
+
+const custom = { connection: { provider: 'custom', model: 'gpt-6.2-sol' }, baseURL: 'https://example.org/v1',
+  source: null, keyId: 'fixture', effort: 'low', serviceTier: 'priority', usePageSelection: false, webSearch: true };
+const incompatible = { error: { message: "Unknown parameter: 'web_search_options'.", param: 'web_search_options', code: 'unknown_parameter' } };
+
+test('unsupported search falls back once on the same connection and preserves normal request options', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    calls.push({ url: String(input), headers: [...new Headers(init.headers)], body: JSON.parse(init.body) });
+    if (calls.length === 1) return Response.json(incompatible, { status: 400 });
+    return responseStream([{ choices: [{ index: 0, delta: { content: '普通回复' }, finish_reason: 'stop' }] }]);
+  });
+  let rejected = 0;
+  const agent = await createAgent(custom, 'fixture-key', () => rejected++);
+  const result = await agent.stream({ prompt: '提问' });
+  assert.equal(await result.text, '普通回复');
+  assert.equal(rejected, 1);
+  assert.equal(calls.length, 2);
+  const [first, plain] = calls;
+  assert.equal(first.url, plain.url);
+  assert.deepEqual(first.headers, plain.headers);
+  assert.deepEqual(first.body.web_search_options, {});
+  assert.equal(plain.body.web_search_options, undefined);
+  assert.match(plain.body.messages[0].content, /本轮没有联网/);
+  assert.deepEqual(plain.body.messages.slice(1), first.body.messages.slice(1));
+  for (const field of ['model', 'reasoning_effort', 'service_tier', 'max_completion_tokens'])
+    assert.equal(plain.body[field], first.body[field]);
+});
+
+for (const [status, error] of [
+  [401, incompatible], [403, incompatible], [429, incompatible], [500, incompatible],
+  [400, { error: { message: 'maximum context length exceeded' } }],
+  [422, { error: { message: 'unsupported reasoning_effort with web_search_options', param: 'reasoning_effort' } }],
+  [400, { error: { message: 'web search quota is not available' } }],
+]) {
+  test('preserves HTTP ' + status + ' ' + error.error.message, async (t) => {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(error, { status }));
+    const agent = await createAgent(custom, 'fixture-key', () => assert.fail('unexpected fallback'));
+    const result = await agent.stream({ prompt: '提问', onError() {} });
+    const parts = [];
+    for await (const part of result.fullStream) parts.push(part);
+    assert.ok(parts.some((part) => part.type === 'error'));
+    assert.equal(fetch.mock.callCount(), 1);
+  });
+}
+
+test('a failure after text starts does not replay the request', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => responseStream([
+    { choices: [{ index: 0, delta: { content: '已收到' }, finish_reason: null }] },
+    incompatible,
+  ]));
+  const agent = await createAgent(custom, 'fixture-key', () => assert.fail('unexpected fallback'));
+  const result = await agent.stream({ prompt: '提问', onError() {} });
+  const parts = [];
+  for await (const part of result.fullStream) parts.push(part);
+  assert.equal(parts.filter((part) => part.type === 'text-delta').length, 1);
+  assert.ok(parts.some((part) => part.type === 'error'));
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('legacy chats default to search and an explicit opt-out survives history parsing', async () => {
+  const { parseHistory, historyPrefix } = await server.ssrLoadModule('/extension/workspace/conversation-history.ts');
+  const id = crypto.randomUUID();
+  const record = { id, revision: crypto.randomUUID(), updated: 1, title: '旧会话', connection: custom.connection,
+    messages: [{ id: 'user', role: 'user', parts: [{ type: 'text', text: '你好' }] }] };
+  assert.equal(parseHistory(historyPrefix + id, record).webSearch, true);
+  assert.equal(parseHistory(historyPrefix + id, { ...record, webSearch: false }).webSearch, false);
+});
+
+for (const provider of ['openai', 'anthropic']) {
+  test(provider + ' removes only the incompatible hosted search tool before retrying', async (t) => {
+    const bodies = [];
+    t.mock.method(globalThis, 'fetch', async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      if (bodies.length === 1) return Response.json({ error: { type: 'invalid_request_error', message: 'web_search is not supported by this model' } }, { status: 400 });
+      return Response.json({ error: { type: 'authentication_error', message: 'Rejected test credential' } }, { status: 401 });
+    });
+    const agent = await createAgent({ ...custom, connection: { provider, model: 'fixture' }, usePageSelection: true,
+      source: { host: 'example.org', tabId: 7 }, effort: 'off', serviceTier: 'auto' }, 'fixture-key');
+    const result = await agent.stream({ prompt: '提问', onError() {} });
+    const parts = [];
+    for await (const part of result.fullStream) parts.push(part);
+    const failure = parts.find((part) => part.type === 'error');
+    assert.equal(failure?.error.statusCode, 401);
+    assert.equal(bodies.length, 2);
+    assert.ok(bodies[0].tools.some((tool) => tool.type.startsWith('web_search')));
+    assert.deepEqual(bodies[1].tools.map((tool) => tool.name), ['readPage']);
+  });
+}

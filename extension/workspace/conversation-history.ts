@@ -3,16 +3,48 @@
  * @description 保存本地会话的可见正文、模型和列表标题
  * @author yunhungo
  */
+import { chatStore } from '../chat-host.js';
 import { z } from 'zod';
 import { isChatId, legacyChatId } from '../workspace-service.js';
-import { connectionSchema, thinkingLevelSchema } from './config';
-import type { Connection, ThinkingLevel } from './config';
+import { connectionSchema, serviceTierSchema, thinkingLevelSchema } from './config';
+import type { Connection, ServiceTier, ThinkingLevel } from './config';
 
 export const historyPrefix = 'workspaceConversation:';
-const textMessage = z.object({
+const fileMetadata = z.object({ dsquick: z.object({
+  filename: z.string(), id: z.string().optional(), bytes: z.number().int().nonnegative().optional(), mime: z.string().optional(),
+}) });
+export const messageMetadata = z.object({
+  createdAt: z.number().int().positive().max(8640000000000000).optional(),
+  contextStart: z.literal(true).optional(),
+  searchUnavailable: z.literal(true).optional(),
+  searchRequested: z.literal(true).optional(),
+  failure: z.string().max(400).optional(),
+  outcome: z.enum(['length', 'stopped', 'interrupted', 'filtered']).optional(),
+});
+const textPart = z.object({
+  type: z.literal('text'),
+  text: z.string(),
+  providerMetadata: fileMetadata.optional(),
+});
+const imagePart = z.object({
+  type: z.literal('file'),
+  filename: z.string().optional(),
+  providerMetadata: fileMetadata.optional(),
+  mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  url: z.string().regex(/^data:image\/(?:png|jpeg|webp|gif);base64,/),
+});
+const sourcePart = z.object({
+  type: z.literal('source-url'),
+  sourceId: z.string(),
+  url: z.url({ protocol: /^https?$/ }),
+  title: z.string().optional(),
+});
+export const historyPart = z.union([textPart, imagePart, sourcePart]);
+const historyMessage = z.object({
   id: z.string().min(1),
   role: z.enum(['user', 'assistant']),
-  parts: z.array(z.object({ type: z.literal('text'), text: z.string() })).min(1),
+  parts: z.array(historyPart).min(1),
+  metadata: messageMetadata.optional(),
 });
 const historyRecord = z.object({
   id: z.uuid(),
@@ -22,11 +54,13 @@ const historyRecord = z.object({
   title: z.string(),
   connection: connectionSchema,
   effort: thinkingLevelSchema.default('off'),
-  messages: z.array(textMessage).min(1),
+  serviceTier: serviceTierSchema.default('auto'),
+  webSearch: z.boolean().default(true),
+  messages: z.array(historyMessage).min(1),
 });
 
 export type HistoryRecord = z.infer<typeof historyRecord>;
-export type TextMessage = z.infer<typeof textMessage>;
+export type HistoryMessage = z.infer<typeof historyMessage>;
 
 export function parseHistory(key: string, value: unknown) {
   if (!key.startsWith(historyPrefix)) return;
@@ -35,27 +69,32 @@ export function parseHistory(key: string, value: unknown) {
 }
 
 export async function loadHistory(profileId: string) {
-  const values = await chrome.storage.local.get(null);
+  const values = await chatStore().get(null);
   return Object.entries(values).flatMap(([key, value]) => {
     const record = parseHistory(key, value);
     return record?.profileId === profileId ? [record] : [];
   });
 }
 
-export async function saveHistory(profileId: string, id: string, revision: string | undefined, connection: Connection, effort: ThinkingLevel, messages: TextMessage[]) {
+export async function saveHistory(profileId: string, id: string, revision: string | undefined,
+  options: { connection: Connection; effort: ThinkingLevel; serviceTier: ServiceTier; webSearch: boolean }, messages: HistoryMessage[]) {
   const key = `${historyPrefix}${id}`;
   return navigator.locks.request(key, async () => {
-    const current = parseHistory(key, (await chrome.storage.local.get(key))[key]);
+    const current = parseHistory(key, (await chatStore().get(key))[key]);
     if (current?.revision !== revision) throw new Error('当前会话已在另一个工作台更新。');
-    const first = messages.find(({ role }) => role === 'user')?.parts[0]?.text ?? '';
+    const parts = messages.find(({ role }) => role === 'user')?.parts ?? [];
+    const prompt = parts.find((part) => part.type === 'text' && !part.providerMetadata);
+    const attachment = parts[0];
+    const first = prompt?.type === 'text' ? prompt.text :
+      (attachment?.type === 'file' ? attachment.filename : attachment?.type === 'text' ? attachment.providerMetadata?.dsquick.filename : undefined) ?? '';
     const title = Array.from(first.trim().replace(/\s+/g, ' ')).slice(0, 42).join('') || '新对话';
-    const record = historyRecord.parse({ id, profileId, revision: crypto.randomUUID(), title, connection, effort, messages, updated: Date.now() });
-    await chrome.storage.local.set({ [key]: record });
+    const record = historyRecord.parse({ id, profileId, revision: crypto.randomUUID(), title, ...options, messages, updated: Date.now() });
+    await chatStore().set({ [key]: record });
     return record;
   });
 }
 
 export async function removeHistory(id: string) {
   const key = `${historyPrefix}${id}`;
-  await navigator.locks.request(key, () => chrome.storage.local.remove(key));
+  await navigator.locks.request(key, () => chatStore().remove(key));
 }

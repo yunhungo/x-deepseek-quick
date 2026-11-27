@@ -15,7 +15,7 @@ export function ToolActivity({ part, source, canRespond, onApproval }: Props) {
   if (part.state === 'input-streaming' || part.state === 'input-available') return null;
   if (part.state === 'approval-requested') return (
     <div className='tool-activity'>
-      <span><WorkspaceIcon name='target' />允许读取 {source?.host ?? '来源网页'} 中选中的文字？</span>
+      <span><WorkspaceIcon name='quote' />允许读取 {source?.host ?? '来源网页'} 中选中的文字？</span>
       <div className='tool-actions'>
         <button type='button' className='quiet-control' disabled={!canRespond} onClick={() => onApproval(part.approval.id, false)}>拒绝</button>
         <button type='button' className='primary' disabled={!canRespond} onClick={() => onApproval(part.approval.id, true)}>允许读取</button>
@@ -25,5 +25,5 @@ export function ToolActivity({ part, source, canRespond, onApproval }: Props) {
   const status = part.state === 'output-available' ? part.output.error || '已读取网页选区'
     : part.state === 'output-error' ? '未能读取网页选区'
     : part.state === 'output-denied' || part.approval?.approved === false ? '已拒绝读取' : '正在读取网页选区';
-  return <p className='tool-receipt muted'><WorkspaceIcon name='target' />{status}</p>;
+  return <p className='tool-receipt muted'><WorkspaceIcon name='quote' />{status}</p>;
 }

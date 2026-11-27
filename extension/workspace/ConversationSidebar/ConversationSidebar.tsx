@@ -5,41 +5,49 @@
  */
 import { ThreadListItemPrimitive, ThreadListPrimitive } from '@assistant-ui/react';
 import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
+import { ChatTime } from '../ChatTime/ChatTime';
 import './ConversationSidebar.scss';
 
-type Props = { profile: { name: string; iconSrc: string }; hasHistory: boolean; locked: boolean; error: string; onBack: () => void; onSettings: () => void };
+type Props = {
+  profile?: { name: string; iconSrc: string };
+  updatedTimes: Map<string, number>;
+  locked: boolean;
+  error: string;
+  onSettings: () => void;
+};
 
-export function ConversationSidebar({ profile, hasHistory, locked, error, onBack, onSettings }: Props) {
+export function ConversationSidebar({ profile, updatedTimes, locked, error, onSettings }: Props) {
   return (
     <aside className='conversation-sidebar' aria-label='会话列表'>
-      <header className='sidebar-header'>
+      {profile && <header className='sidebar-header' data-tauri-drag-region>
         <img src={profile.iconSrc} width='26' height='26' alt='' />
         <span className='sidebar-brand' title={profile.name}>{profile.name}</span>
-        <button type='button' className='icon-control history-back' aria-label='返回对话' onClick={onBack}>
-          <WorkspaceIcon name='close' />
-        </button>
-      </header>
+      </header>}
       <ThreadListPrimitive.Root className='sidebar-list'>
         <ThreadListPrimitive.New className='sidebar-new' disabled={locked}>
           <WorkspaceIcon name='plus' />新对话
         </ThreadListPrimitive.New>
         <h2>历史会话</h2>
         <div className='history-scroll'>
-          {!hasHistory && <p className='muted history-empty'>暂无会话</p>}
+          {!updatedTimes.size && <p className='muted history-empty'>暂无会话</p>}
           <ThreadListPrimitive.Items>
-            {({ threadListItem }) => (
-              <ThreadListItemPrimitive.Root className='history-row'>
-                <ThreadListItemPrimitive.Trigger className='history-select' disabled={locked}
-                  title={threadListItem.title}>
-                  <span><ThreadListItemPrimitive.Title fallback='新对话' /></span>
-                </ThreadListItemPrimitive.Trigger>
-                <ThreadListItemPrimitive.Delete className='icon-control history-delete' disabled={locked}
-                  aria-label={`删除会话：${threadListItem.title ?? '新对话'}`} title='删除会话'
-                  onClick={(event) => { if (!window.confirm('删除这个会话？')) event.preventDefault(); }}>
-                  <WorkspaceIcon name='close' />
-                </ThreadListItemPrimitive.Delete>
-              </ThreadListItemPrimitive.Root>
-            )}
+            {({ threadListItem }) => {
+              const updated = updatedTimes.get(threadListItem.id);
+              return (
+                <ThreadListItemPrimitive.Root className='history-row'>
+                  <ThreadListItemPrimitive.Trigger className='history-select' disabled={locked}
+                    title={threadListItem.title}>
+                    <span><ThreadListItemPrimitive.Title fallback='新对话' /></span>
+                    {updated !== undefined && <ChatTime value={updated} compact />}
+                  </ThreadListItemPrimitive.Trigger>
+                  <ThreadListItemPrimitive.Delete className='icon-control history-delete' disabled={locked}
+                    aria-label={`删除会话：${threadListItem.title ?? '新对话'}`} title='删除会话'
+                    onClick={(event) => { if (!window.confirm('删除这个会话？')) event.preventDefault(); }}>
+                    <WorkspaceIcon name='close' />
+                  </ThreadListItemPrimitive.Delete>
+                </ThreadListItemPrimitive.Root>
+              );
+            }}
           </ThreadListPrimitive.Items>
         </div>
       </ThreadListPrimitive.Root>
