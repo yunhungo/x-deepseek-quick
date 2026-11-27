@@ -3,6 +3,7 @@
 // @author yunhungo
 fn main() {
     let commands = tauri_build::AppManifest::new().commands(&[
+        "history_modifiers_held",
         "get_service_preferences",
         "set_default_provider",
         "set_provider_order",
@@ -10,6 +11,9 @@ fn main() {
         "set_open_shortcut",
         "open_provider",
         "current_service",
+        "sync_api_chats",
+        "edit_active_chat",
+        "take_chat_to_edit",
         "highlight_provider",
         "close_service_picker",
     ]);

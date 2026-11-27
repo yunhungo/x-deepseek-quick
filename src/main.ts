@@ -3,11 +3,18 @@
  * @description 将桌面服务设置与中央选择器连接到原生应用
  * @author yunhungo
  */
+import './chat-host';
+import { listChats, watchChats } from '../extension/api-keys.js';
+import chatDialog from '../extension/chat-settings.html?raw';
+import { mountWorkspaceSettings } from '../extension/workspace-settings.js';
+import { mountSettingsSelect } from '../extension/workspace/SettingsSelect/SettingsSelect';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import providers from '../shared/providers.json';
+import commonProviders from '../shared/providers.json';
+import desktopProviders from '../src-tauri/desktop-providers.json';
 import { mountServicePicker, mountServiceSettings } from '../shared/provider-ui.js';
 
+const providers = [...commonProviders, ...desktopProviders];
 const isMac = /Mac/.test(navigator.platform);
 
 function formatShortcut(value: string) {
@@ -77,7 +84,7 @@ async function init() {
     if (!settings || !dialog) return;
     settings.hidden = true;
     dialog.hidden = false;
-    const picker = mountServicePicker(dialog, providers, {
+    const picker = mountServicePicker(dialog, [...providers, ...await listChats().catch(() => [])], {
       onConfirm: (id: string) => invoke('open_provider', { id }),
       onClose: () => invoke('close_service_picker'),
       onHighlight: (id: string) => void invoke('highlight_provider', { id }).catch(() => {}),
@@ -87,6 +94,11 @@ async function init() {
       picker.setOrder(order);
       picker.begin(id, 0);
     }
+    watchChats(async () => {
+      const profiles = await listChats();
+      const [, order] = await invoke<PickerState>('current_service');
+      picker.setProviders([...providers, ...profiles], order);
+    });
     let receivedHighlight = false;
     await listen<PickerState>('highlight-provider', ({ payload }) => {
       receivedHighlight = true;
@@ -96,15 +108,33 @@ async function init() {
     if (!receivedHighlight) show(initial);
     return;
   }
-  const [initial, shortcut, launch, registered, order] =
-    await invoke<[string, string, string, boolean, string[]]>('get_service_preferences');
-  mountServiceSettings(document, providers, {
-    value: providers.find(({ id }) => id === initial)?.id ?? providers[0].id,
-    save: (id: string) => invoke('set_default_provider', { id }),
-    order,
-    saveOrder: (ids: string[]) => invoke('set_provider_order', { ids }),
-    open: (id: string) => invoke('open_provider', { id }),
-  });
+  document.body.insertAdjacentHTML('beforeend', chatDialog);
+  const editChat = mountWorkspaceSettings(document, refresh, mountSettingsSelect);
+  type Preferences = [string, string, string, boolean, string[]];
+  async function refresh() {
+    const profiles = await listChats();
+    await invoke('sync_api_chats', { chats: profiles.map(({ id, name }) => ({ id, name })) });
+    const [value, , , , order] = await invoke<Preferences>('get_service_preferences');
+    const services = [...providers, ...profiles.map((profile) => ({ ...profile, managed: true }))];
+    document.getElementById('settings-services')!.replaceChildren();
+    mountServiceSettings(document, services, {
+      value, order, showIcons: true, edit: editChat,
+      save: (id: string) => invoke('set_default_provider', { id }),
+      saveOrder: (ids: string[]) => invoke('set_provider_order', { ids }),
+      open: (id: string) => invoke('open_provider', { id }),
+    });
+    return profiles;
+  }
+  await refresh();
+  async function editRequested() {
+    const id = await invoke<string | null>('take_chat_to_edit');
+    if (!id || document.querySelector('dialog[open]')) return;
+    const selected = (await listChats()).find((entry) => entry.id === id);
+    if (selected) editChat(selected);
+  }
+  await listen('edit-active-chat', editRequested);
+  await editRequested();
+  const [, shortcut, launch, registered] = await invoke<Preferences>('get_service_preferences');
   const openRow = document.querySelector<HTMLElement>('#open-shortcut-row');
   if (openRow) openRow.hidden = false;
   bindShortcut('#service-shortcut', shortcut, 'set_service_shortcut');

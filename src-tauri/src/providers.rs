@@ -60,18 +60,32 @@ impl Provider {
         {
             return None;
         }
+        let google = self.id == "google-ai";
+        if google
+            && !matches!(url.path(), "/ai" | "/aimode")
+            && !(url.path() == "/search"
+                && url
+                    .query_pairs()
+                    .any(|(key, val)| key == "udm" && val == "50"))
+        {
+            return None;
+        }
         let params = url
             .query_pairs()
             .filter(|(key, _)| {
-                matches!(
-                    key.to_ascii_lowercase().as_str(),
-                    "chatid"
-                        | "conversationid"
-                        | "sessionid"
-                        | "chat_id"
-                        | "conversation_id"
-                        | "session_id"
-                )
+                if google {
+                    matches!(key.as_ref(), "udm" | "q" | "aep" | "ntc" | "mtid" | "mstk")
+                } else {
+                    matches!(
+                        key.to_ascii_lowercase().as_str(),
+                        "chatid"
+                            | "conversationid"
+                            | "sessionid"
+                            | "chat_id"
+                            | "conversation_id"
+                            | "session_id"
+                    )
+                }
             })
             .map(|(key, value)| (key.into_owned(), value.into_owned()))
             .collect::<Vec<_>>();
@@ -119,21 +133,47 @@ fn private_path(path: &str) -> bool {
 }
 
 pub static PROVIDERS: LazyLock<Vec<Provider>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../shared/providers.json"))
-        .expect("invalid provider catalog")
+    let mut providers: Vec<Provider> =
+        serde_json::from_str(include_str!("../../shared/providers.json"))
+            .expect("invalid provider catalog");
+    let desktop: Vec<Provider> = serde_json::from_str(include_str!("../desktop-providers.json"))
+        .expect("invalid desktop provider catalog");
+    providers.extend(desktop);
+    providers
 });
 
 pub fn get(id: &str) -> Option<&'static Provider> {
     PROVIDERS.iter().find(|provider| provider.id == id)
 }
 
-fn ordered_ids(saved: &[String]) -> Vec<String> {
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApiChat {
+    pub id: String,
+    pub name: String,
+}
+
+fn valid_chat_id(id: &str) -> bool {
+    let Some(uuid) = id.strip_prefix("workspace:") else {
+        return false;
+    };
+    uuid.len() == 36
+        && uuid.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
+            }
+        })
+}
+
+fn ordered_ids(saved: &[String], chats: &[ApiChat]) -> Vec<String> {
     let mut ids = Vec::with_capacity(PROVIDERS.len());
     for id in saved
         .iter()
         .chain(PROVIDERS.iter().map(|provider| &provider.id))
+        .chain(chats.iter().map(|chat| &chat.id))
     {
-        if get(id).is_some() && !ids.contains(id) {
+        if (get(id).is_some() || chats.iter().any(|chat| &chat.id == id)) && !ids.contains(id) {
             ids.push(id.clone());
         }
     }
@@ -164,6 +204,7 @@ pub fn shortcut_valid(shortcut: &str) -> bool {
 #[serde(rename_all = "camelCase", default)]
 struct Preferences {
     default_provider: String,
+    api_chats: Vec<ApiChat>,
     provider_order: Vec<String>,
     shortcut: String,
     open_shortcut: String,
@@ -174,6 +215,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             default_provider: DEEPSEEK.into(),
+            api_chats: Vec::new(),
             provider_order: Vec::new(),
             shortcut: DEFAULT_SHORTCUT.into(),
             open_shortcut: DEFAULT_OPEN_SHORTCUT.into(),
@@ -200,7 +242,8 @@ impl Sessions {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        if get(&preferences.default_provider).is_none() {
+        preferences.api_chats.retain(|chat| valid_chat_id(&chat.id));
+        if !ordered_ids(&[], &preferences.api_chats).contains(&preferences.default_provider) {
             preferences.default_provider = DEEPSEEK.into();
         }
         if !shortcut_valid(&preferences.shortcut) {
@@ -248,17 +291,40 @@ impl Sessions {
     }
 
     pub fn order(&self) -> Vec<String> {
-        ordered_ids(
-            &self
-                .preferences
+        let preferences = self.preferences.lock().expect("preferences lock");
+        ordered_ids(&preferences.provider_order, &preferences.api_chats)
+    }
+
+    pub fn label(&self, id: &str) -> Option<String> {
+        get(id).map(Provider::label).or_else(|| {
+            self.preferences
                 .lock()
                 .expect("preferences lock")
-                .provider_order,
-        )
+                .api_chats
+                .iter()
+                .find(|chat| chat.id == id)
+                .map(|chat| chat.name.clone())
+        })
+    }
+
+    pub fn sync_chats(&self, chats: Vec<ApiChat>) -> Result<(), String> {
+        if chats
+            .iter()
+            .any(|chat| !valid_chat_id(&chat.id) || chat.name.trim().is_empty())
+        {
+            return Err("聊天入口无效".into());
+        }
+        self.update(|prefs| {
+            prefs.api_chats = chats;
+            prefs.provider_order = ordered_ids(&prefs.provider_order, &prefs.api_chats);
+            if !prefs.provider_order.contains(&prefs.default_provider) {
+                prefs.default_provider = DEEPSEEK.into();
+            }
+        })
     }
 
     pub fn set_order(&self, ids: Vec<String>) -> Result<(), String> {
-        self.update(|preferences| preferences.provider_order = ordered_ids(&ids))
+        self.update(|prefs| prefs.provider_order = ordered_ids(&ids, &prefs.api_chats))
     }
 
     pub fn shortcut(&self) -> String {
@@ -282,7 +348,7 @@ impl Sessions {
     }
 
     pub fn set_default(&self, id: String) -> Result<(), String> {
-        get(&id).ok_or("无效的服务")?;
+        self.label(&id).ok_or("无效的服务")?;
         self.update(|preferences| preferences.default_provider = id)
     }
 
@@ -319,8 +385,31 @@ impl Sessions {
         }
     }
 
+    pub fn destination(&self, app: &AppHandle, id: &str) -> Result<Url, String> {
+        if let Some(provider) = get(id) {
+            return Ok(self.target(provider));
+        }
+        self.label(id).ok_or("无效的服务")?;
+        let base = if tauri::is_dev() {
+            app.config()
+                .build
+                .dev_url
+                .clone()
+                .ok_or("找不到开发服务器")?
+        } else if cfg!(target_os = "windows") {
+            Url::parse("http://tauri.localhost/").unwrap()
+        } else {
+            Url::parse("tauri://localhost/").unwrap()
+        };
+        let mut url = base
+            .join("workspace.html")
+            .map_err(|error| error.to_string())?;
+        url.query_pairs_mut().append_pair("chat", id);
+        Ok(url)
+    }
+
     pub fn switch(&self, window: &WebviewWindow, id: &str) -> Result<(), String> {
-        let provider = get(id).ok_or("无效的服务")?;
+        let url = self.destination(window.app_handle(), id)?;
         let previous = self.active();
         if previous == id {
             return Ok(());
@@ -328,7 +417,6 @@ impl Sessions {
         if let Ok(url) = window.url() {
             self.remember(url);
         }
-        let url = self.target(provider);
         *self.active.lock().expect("active provider lock") = id.into();
         if let Err(error) = window.navigate(url) {
             *self.active.lock().expect("active provider lock") = previous;
@@ -345,7 +433,41 @@ mod tests {
     #[test]
     fn partial_service_order_preserves_supported_services() {
         let saved = ["chatgpt", "doubao", "qwen-global", "doubao"].map(str::to_owned);
-        assert_eq!(ordered_ids(&saved), ["doubao", "deepseek"]);
+        assert_eq!(
+            ordered_ids(&saved, &[]),
+            [
+                "chatgpt",
+                "doubao",
+                "qwen-global",
+                "deepseek",
+                "qwen-cn",
+                "google-ai"
+            ]
+        );
+    }
+
+    #[test]
+    fn api_chats_can_be_reordered_and_cannot_supply_a_navigation_url() {
+        let id = "workspace:20000000-0000-4000-8000-000000000001".to_string();
+        assert!(valid_chat_id(&id));
+        for invalid in [
+            "workspace:../../settings",
+            "deepseek",
+            "https://example.org",
+            "workspace:1",
+        ] {
+            assert!(!valid_chat_id(invalid));
+        }
+        let chats = vec![ApiChat {
+            id: id.clone(),
+            name: "本地模型".into(),
+        }];
+        assert_eq!(
+            ordered_ids(&[id.clone(), "retired".into(), id.clone()], &chats),
+            std::iter::once(id)
+                .chain(PROVIDERS.iter().map(|p| p.id.clone()))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

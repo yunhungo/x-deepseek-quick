@@ -7,13 +7,21 @@
   if (window !== window.top || location.protocol !== 'https:') return;
   const host = location.hostname;
   const deepSeek = host === 'chat.deepseek.com';
+  const google = ['www.google.com', 'google.com', 'www.google.com.hk', 'www.google.com.sg'].includes(host);
+  const chatGpt = host === 'chatgpt.com' || host === 'www.chatgpt.com';
+  const qwen = ['www.qianwen.com', 'qianwen.com', 'chat.qwen.ai'].includes(host);
   const doubao = host === 'www.doubao.com' || host === 'doubao.com';
-  if (!deepSeek && !doubao) return;
+  if (!deepSeek && !google && !chatGpt && !qwen && !doubao) return;
 
-  const isChatPage = () => /^\/chat(?:\/|$)/.test(location.pathname);
+  const isChatPage = () => {
+    if (google) return ['/ai', '/aimode'].includes(location.pathname) ||
+      (location.pathname === '/search' && new URLSearchParams(location.search).get('udm') === '50');
+    if (doubao) return /^\/chat(?:\/|$)/.test(location.pathname);
+    return !/^\/(?:auth|login|sign-in|sign-up|oauth|account)(?:\/|$)/.test(location.pathname);
+  };
   const control = 'a, button, input, textarea, select, label, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [contenteditable], [tabindex]:not([tabindex="-1"])';
   const protectedSurface = 'form, dialog, [popover], [role="dialog"], [role="menu"], [aria-modal="true"], [data-message-author-role], [contenteditable]';
-  const dragHeight = 28;
+  const dragHeight = google ? 16 : 28;
   window.addEventListener('mousedown', (event) => {
     if (!event.isTrusted || event.defaultPrevented || event.button !== 0 ||
         event.clientY < 0 || event.clientY >= dragHeight ||
@@ -25,22 +33,42 @@
   }, { capture: true });
 
   const config = window.__DEEPSEEK_GLASS__;
-  const glass = config?.enabled === true && !matchMedia('(prefers-reduced-transparency: reduce)').matches;
-  if (deepSeek || !glass) return;
+  if (deepSeek) return;
+  if (!google && !(config?.enabled === true && !matchMedia('(prefers-reduced-transparency: reduce)').matches)) return;
 
   const shellMarker = 'data-dsq-provider-shell';
   let watched = new Set();
   let softened = new Set();
   let frame;
-  const selectors = '#app, #root, #app-root, main, [role="main"], #chat-container';
-  const backgrounds = [
-    'body',
-    `[${shellMarker}]`,
-    '#chat-route-layout',
-    '#chat-route-layout > #chat-route-main',
-    '#chat-route-main > main[data-container-name="main"]',
-    '#chat-route-layout [data-presentation="inline"] > [data-testid="chat_route_layout_leftside_nav"] #flow_chat_sidebar',
-  ];
+  let googleRoute;
+  const selectors = chatGpt
+    ? '#root, #thread, #main, main, #page-header, [data-testid="conversation-panel"]'
+    : '#app, #root, #app-root, main, [role="main"], #chat-container';
+  const backgrounds = ['body', `[${shellMarker}]`];
+  if (google) {
+    backgrounds.push('#main', '#cnt', '#cnt [jsname="NlVIob"]', '#cnt .WzWwpc',
+      '#cnt .WzWwpc :is(.I6JwNc, .KuLlC, .OkHxFe.oJ8Mnb, .y4VEUd)', '#cnt .y4VEUd .Zze5V');
+  } else if (host === 'chat.qwen.ai') {
+    backgrounds.push(
+      '.desktop-layout .splitter-container',
+      '.desktop-layout .splitter-container-left-panel',
+    );
+  } else if (qwen) {
+    backgrounds.push(
+      '#new-nav-tab-wrapper',
+      '#new-nav-tab-wrapper .bg-pc-sidebar.h-full',
+      '#qianwen-left-panel',
+      '#qw-chat-content',
+      '#qw-chat-content :is([class^="guideComp-"], [class^="guideContainer-"], .text-area-slot-container)',
+    );
+  } else if (doubao) {
+    backgrounds.push(
+      '#chat-route-layout',
+      '#chat-route-layout > #chat-route-main',
+      '#chat-route-main > main[data-container-name="main"]',
+      '#chat-route-layout [data-presentation="inline"] > [data-testid="chat_route_layout_leftside_nav"] #flow_chat_sidebar',
+    );
+  }
 
   function isShell(element, header = false) {
     if (element.closest(protectedSurface)) return false;
@@ -52,10 +80,39 @@
     return css.position !== 'fixed' && css.borderTopLeftRadius === '0px';
   }
 
+  // Read the site's painted canvas before clearing any layers. Its theme can differ from macOS.
+  function refreshGoogleCanvas(root, active) {
+    root.removeAttribute('data-dsq-provider-glass');
+    watched.clear();
+    if (!active || !config?.enabled || matchMedia('(prefers-reduced-transparency: reduce)').matches) return;
+    const canvas = document.querySelector('#cnt .y4VEUd') || document.querySelector('#cnt .WzWwpc') ||
+      document.querySelector('#cnt') || document.body;
+    let tint;
+    for (let node = canvas; node; node = node.parentElement) {
+      watched.add(node);
+      if (tint) continue;
+      const color = getComputedStyle(node).backgroundColor;
+      if (color.startsWith('rgb(')) tint = color.replace('rgb(', 'rgba(').replace(')', ', 0.72)');
+      else if (/^(?:color|oklch|oklab|lch|lab)\([^/]+\)$/.test(color) &&
+        CSS.supports('color', 'color-mix(in srgb, black, transparent)')) {
+        tint = `color-mix(in srgb, ${color} 72%, transparent)`;
+      }
+    }
+    if (!tint) return;
+    if (root.style.getPropertyValue('--dsq-google-tint') !== tint) root.style.setProperty('--dsq-google-tint', tint);
+    root.setAttribute('data-dsq-provider-glass', '');
+  }
+
   function refresh() {
     frame = undefined;
     const active = isChatPage();
     const root = document.documentElement;
+    if (google) {
+      googleRoute = location.href;
+      root.toggleAttribute('data-dsq-google-ai', active);
+      refreshGoogleCanvas(root, active);
+      return;
+    }
     root.toggleAttribute('data-dsq-provider-glass', active);
     if (!active) return;
     const candidates = new Set();
@@ -92,21 +149,55 @@
 
   function start() {
     const style = document.createElement('style');
-    style.textContent = `
+    const googleLayout = google ? `
+      html[data-dsq-google-ai]{
+        --dsq-google-top:${dragHeight}px;
+        --dsq-google-rail-start:64px;
+      }
+      html[data-dsq-google-ai] #cnt > [jsname="oEQ3x"]{display:none!important}
+      html[data-dsq-google-ai] #cnt .WzWwpc{
+        --sticky-header-height:var(--dsq-google-top)!important;
+      }
+      html[data-dsq-google-ai] #cnt [jsname="NlVIob"] > .Dc33vc{
+        inset-block-start:var(--dsq-google-rail-start)!important;
+        margin-block-start:var(--dsq-google-rail-start)!important;
+      }
+    ` : '';
+    const tintRules = google ? `
+      html[data-dsq-provider-glass]{background:var(--dsq-google-tint)!important}
+    ` : `
       html[data-dsq-provider-glass]{--dsq-provider-tint:#ffffff96;background:var(--dsq-provider-tint)!important}
       html[data-dsq-provider-glass]:is(.dark,[data-theme="dark"],[data-theme-actual="dark"]){--dsq-provider-tint:#161616ad}
       @media(prefers-color-scheme:dark){
         html[data-dsq-provider-glass]:not(.light,[data-theme="light"],[data-theme-actual="light"]){--dsq-provider-tint:#161616ad}
       }
+    `;
+    style.textContent = googleLayout + tintRules + `
       html[data-dsq-provider-glass] :is(${backgrounds.join(', ')}){
         background-color:transparent!important;background-image:none!important;
       }
     `;
     (document.head || document.documentElement).append(style);
     const observer = new MutationObserver((records) => {
-      if (records.some(({ target }) => watched.has(target))) schedule();
+      const routeChanged = google && location.href !== googleRoute;
+      if (routeChanged || records.some(({ target }) => watched.has(target) || (google && document.head.contains(target)))) {
+        schedule();
+      }
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    if (google) {
+      observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme', 'data-darkmode', 'color-scheme'] });
+      for (const query of ['(prefers-color-scheme: dark)', '(prefers-reduced-transparency: reduce)']) {
+        const media = matchMedia(query);
+        if (media.addEventListener) media.addEventListener('change', schedule);
+        else media.addListener(schedule);
+      }
+      document.addEventListener('load', (event) => {
+        if (event.target.tagName === 'LINK') schedule();
+      }, true);
+    } else {
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
     window.addEventListener('resize', schedule, { passive: true });
     window.addEventListener('pageshow', schedule);
     window.addEventListener('popstate', schedule);

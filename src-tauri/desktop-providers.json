@@ -1,0 +1,45 @@
+[
+  {
+    "id": "qwen-cn",
+    "name": "千问",
+    "region": "中国大陆",
+    "icon": "qwen",
+    "home": "https://www.qianwen.com/",
+    "hosts": [
+      "www.qianwen.com",
+      "qianwen.com"
+    ]
+  },
+  {
+    "id": "qwen-global",
+    "name": "Qwen",
+    "region": "国际版",
+    "icon": "qwen",
+    "home": "https://chat.qwen.ai/",
+    "hosts": [
+      "chat.qwen.ai"
+    ]
+  },
+  {
+    "id": "google-ai",
+    "name": "Google AI Mode",
+    "icon": "google-ai",
+    "home": "https://www.google.com/ai",
+    "hosts": [
+      "www.google.com",
+      "google.com",
+      "www.google.com.hk",
+      "www.google.com.sg"
+    ]
+  },
+  {
+    "id": "chatgpt",
+    "name": "ChatGPT",
+    "icon": "chatgpt",
+    "home": "https://chatgpt.com/",
+    "hosts": [
+      "chatgpt.com",
+      "www.chatgpt.com"
+    ]
+  }
+]

@@ -4,7 +4,9 @@
     "allowJs": true,
     "useDefineForClassFields": true,
     "module": "ESNext",
-    "lib": ["ES2020", "DOM"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["chrome", "vite/client"],
     "skipLibCheck": true,
 
     /* Bundler mode */

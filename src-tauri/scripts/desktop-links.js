@@ -24,7 +24,8 @@
     if (!['http:', 'https:'].includes(url.protocol)) return;
     const secure = url.protocol === 'https:' && !url.port;
     if (secure && signInHosts.includes(url.hostname)) return;
-    if (site.includes(url.origin)) return;
+    const searchRedirect = sites['google-ai'].includes(url.origin) && url.pathname === '/url';
+    if (site.includes(url.origin) && !searchRedirect) return;
 
     event.preventDefault();
     event.stopImmediatePropagation();

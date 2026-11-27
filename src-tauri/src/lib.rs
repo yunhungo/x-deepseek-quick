@@ -35,6 +35,20 @@ const MAIN_LABEL: &str = "main";
 
 struct QuitFlag(AtomicBool);
 
+// WKWebView may omit the DOM keyup for a Command chord after focus moves.
+#[tauri::command]
+fn history_modifiers_held() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSEvent, NSEventModifierFlags as Modifiers};
+        NSEvent::modifierFlags_class().contains(Modifiers::Command | Modifiers::Shift)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Accelerated WebKit compositing needs DRI3. Without it (llvmpipe, many
@@ -51,7 +65,7 @@ pub fn run() {
         }
     }
 
-    let mut builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_http::init());
 
     #[cfg(desktop)]
     {
@@ -74,7 +88,11 @@ pub fn run() {
 
     builder
         .invoke_handler(tauri::generate_handler![
+            history_modifiers_held,
             service_menu::get_service_preferences,
+            service_menu::sync_api_chats,
+            service_menu::edit_active_chat,
+            service_menu::take_chat_to_edit,
             service_menu::set_default_provider,
             service_menu::set_provider_order,
             service_menu::set_service_shortcut,
@@ -146,8 +164,8 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
         .ok_or("tauri.conf.json is missing the main window")?;
 
     let sessions = app.state::<providers::Sessions>();
-    let provider = providers::get(&sessions.active()).expect("default provider");
-    window_cfg.url = tauri::WebviewUrl::External(sessions.target(provider));
+    window_cfg.url = tauri::WebviewUrl::External(sessions.destination(app, &sessions.active())?);
+    let navigation_app = app.clone();
 
     let prelude = settings.prelude_script();
     let links = desktop_links::DesktopLinks::new(&Url::parse(&settings.chat_url)?);
@@ -181,7 +199,15 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
         .initialization_script(glass_script)
         .initialization_script(include_str!("../scripts/desktop-surfaces.js"))
         .initialization_script(links_script)
-        .on_navigation(navigation_allowed)
+        .on_navigation(move |url| {
+            let sessions = navigation_app.state::<providers::Sessions>();
+            let active = sessions.active();
+            if service_menu::local_navigation(&navigation_app, url) {
+                return providers::get(&active).is_none()
+                    && sessions.destination(&navigation_app, &active).as_ref() == Ok(url);
+            }
+            providers::get(&active).is_some() && navigation_allowed(url)
+        })
         .on_page_load(|window, event| {
             if event.event() == tauri::webview::PageLoadEvent::Finished {
                 window

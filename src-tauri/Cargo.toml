@@ -1,3 +1,6 @@
+# @created 2026-11-03
+# @description 配置桌面应用的原生依赖及构建选项
+# @author yunhungo
 [package]
 name = "deepseek-glass"
 version = "0.1.0"
@@ -22,6 +25,7 @@ tauri-plugin-single-instance = "2"
 open = "5.4"
 tauri-plugin-window-state = "2"
 url = "2"
+tauri-plugin-http = { version = "2", default-features = false, features = ["rustls-tls"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-global-shortcut = "2.4"

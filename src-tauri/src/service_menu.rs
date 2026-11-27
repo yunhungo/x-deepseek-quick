@@ -13,7 +13,7 @@ use tauri::{
 
 use crate::{
     MAIN_LABEL, open_shortcut,
-    providers::{self, PROVIDERS, Sessions},
+    providers::{self, ApiChat, PROVIDERS, Sessions},
 };
 
 const SETTINGS: &str = "settings";
@@ -31,22 +31,16 @@ fn picker_height(services: usize) -> f64 {
 #[derive(Default)]
 struct PickerState(Mutex<Option<String>>);
 
+#[derive(Default)]
+struct RequestedChat(Mutex<Option<String>>);
+
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.manage(PickerState::default());
+    app.manage(RequestedChat::default());
     let menu = Menu::default(app)?;
     let services = Submenu::with_id(app, "services", "服务", true)?;
     let sessions = app.state::<Sessions>();
-    for id in sessions.order() {
-        let provider = providers::get(&id).expect("configured provider");
-        services.append(&CheckMenuItem::with_id(
-            app,
-            &provider.id,
-            provider.label(),
-            true,
-            provider.id == sessions.active(),
-            None::<&str>,
-        )?)?;
-    }
+    update_service_rows(&services, app)?;
     services.append(&PredefinedMenuItem::separator(app)?)?;
     services.append(&MenuItem::with_id(
         app,
@@ -70,7 +64,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         app,
         BROWSER,
         "在默认浏览器打开",
-        true,
+        providers::get(&sessions.active()).is_some(),
         None::<&str>,
     )?)?;
     services.append(&MenuItem::with_id(
@@ -91,18 +85,47 @@ fn service_menu(app: &AppHandle) -> Option<Submenu<tauri::Wry>> {
     app.menu()?.get("services")?.as_submenu().cloned()
 }
 
+fn update_service_rows(menu: &Submenu<tauri::Wry>, app: &AppHandle) -> tauri::Result<()> {
+    let sessions = app.state::<Sessions>();
+    for item in menu.items()? {
+        if let Some(check) = item.as_check_menuitem() {
+            menu.remove(check)?;
+        }
+    }
+    for (index, id) in sessions.order().iter().enumerate() {
+        if let Some(label) = sessions.label(id) {
+            let item = CheckMenuItem::with_id(
+                app,
+                id,
+                label,
+                true,
+                *id == sessions.active(),
+                None::<&str>,
+            )?;
+            menu.insert(&item, index)?;
+        }
+    }
+    Ok(())
+}
+
 fn select(app: &AppHandle, id: &str) -> Result<(), String> {
     let main = app.get_webview_window(MAIN_LABEL).ok_or("主窗口已关闭")?;
     app.state::<Sessions>().switch(&main, id)?;
     clear_highlight(app);
     if let Some(menu) = service_menu(app) {
-        for provider in PROVIDERS.iter() {
+        for entry in app.state::<Sessions>().order() {
             if let Some(item) = menu
-                .get(&provider.id)
+                .get(&entry)
                 .and_then(|item| item.as_check_menuitem().cloned())
             {
-                let _ = item.set_checked(provider.id == id);
+                let _ = item.set_checked(entry == id);
             }
+        }
+        if let Some(item) = menu
+            .get(BROWSER)
+            .and_then(|item| item.as_menuitem().cloned())
+        {
+            let _ = item.set_enabled(providers::get(id).is_some());
         }
     }
     if let Some(picker) = app.get_webview_window(PICKER) {
@@ -113,7 +136,7 @@ fn select(app: &AppHandle, id: &str) -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
-fn local_navigation(app: &AppHandle, url: &url::Url) -> bool {
+pub(crate) fn local_navigation(app: &AppHandle, url: &url::Url) -> bool {
     if tauri::is_dev() {
         return app
             .config()
@@ -174,7 +197,7 @@ fn local_window(app: &AppHandle, picker: bool) -> tauri::Result<WebviewWindow> {
             );
     } else {
         builder = builder
-            .inner_size(426.0, 421.0)
+            .inner_size(510.0, 540.0)
             .min_inner_size(350.0, 380.0);
     }
     let window = builder.build()?;
@@ -232,6 +255,8 @@ pub fn cycle(app: &AppHandle) -> tauri::Result<()> {
         let work_area = monitor.as_ref().map(|monitor| monitor.work_area());
         let mut picker_size = LogicalSize::new(PICKER_WIDTH, picker_height(highlighted.1.len()))
             .to_physical::<u32>(main.scale_factor()?);
+        picker_size.width = picker_size.width.min(size.width);
+        picker_size.height = picker_size.height.min(size.height);
         if let Some(area) = work_area {
             picker_size.width = picker_size.width.min(area.size.width);
             picker_size.height = picker_size.height.min(area.size.height);
@@ -295,7 +320,7 @@ pub fn finish_keyboard_cycle(app: &AppHandle) {
 
 #[tauri::command]
 pub fn highlight_provider(app: AppHandle, id: String) {
-    if providers::get(&id).is_some() {
+    if app.state::<Sessions>().label(&id).is_some() {
         let state = app.state::<PickerState>();
         let mut current = state.0.lock().expect("picker lock");
         if current.is_some() {
@@ -322,10 +347,12 @@ pub fn on_menu(app: &AppHandle, event: MenuEvent) {
             {
                 sessions.remember(url);
             }
-            let provider = providers::get(&sessions.active()).expect("active provider");
+            let Some(provider) = providers::get(&sessions.active()) else {
+                return;
+            };
             open::that_detached(sessions.target(provider).as_str()).map_err(|err| err.to_string())
         }
-        id if providers::get(id).is_some() => select(app, id),
+        id if app.state::<Sessions>().label(id).is_some() => select(app, id),
         _ => return,
     };
     if let Err(error) = result {
@@ -357,25 +384,46 @@ pub fn set_provider_order(app: AppHandle, ids: Vec<String>) -> Result<(), String
     let sessions = app.state::<Sessions>();
     sessions.set_order(ids)?;
     if let Some(menu) = service_menu(&app) {
-        let result = sessions
-            .order()
-            .iter()
-            .enumerate()
-            .try_for_each(|(index, id)| {
-                if let Some(item) = menu
-                    .get(id)
-                    .and_then(|item| item.as_check_menuitem().cloned())
-                {
-                    menu.remove(&item)?;
-                    menu.insert(&item, index)?;
-                }
-                Ok::<(), tauri::Error>(())
-            });
-        if let Err(error) = result {
-            eprintln!("DSQuick: 无法更新原生服务菜单 ({error})");
-        }
+        update_service_rows(&menu, &app).map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn sync_api_chats(app: AppHandle, chats: Vec<ApiChat>) -> Result<(), String> {
+    let sessions = app.state::<Sessions>();
+    sessions.sync_chats(chats)?;
+    if sessions.label(&sessions.active()).is_none() {
+        select(&app, &sessions.default_provider())?;
+    }
+    if let Some(menu) = service_menu(&app) {
+        update_service_rows(&menu, &app).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn take_chat_to_edit(app: AppHandle) -> Option<String> {
+    app.state::<RequestedChat>()
+        .0
+        .lock()
+        .expect("requested chat")
+        .take()
+}
+
+#[tauri::command]
+pub async fn edit_active_chat(app: AppHandle) -> Result<(), String> {
+    let active = app.state::<Sessions>().active();
+    *app.state::<RequestedChat>()
+        .0
+        .lock()
+        .expect("requested chat") = Some(active);
+    let settings = local_window(&app, false).map_err(|error| error.to_string())?;
+    settings
+        .show()
+        .and_then(|_| settings.set_focus())
+        .and_then(|_| app.emit_to(SETTINGS, "edit-active-chat", ()))
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
