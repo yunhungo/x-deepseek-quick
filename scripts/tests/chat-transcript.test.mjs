@@ -14,7 +14,7 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => server.close());
-const { outgoingParts, restoreQuestion, toThreadMessage, transcript } =
+const { outgoingParts, toThreadMessage, transcript } =
   await server.ssrLoadModule('/extension/workspace/chat-transcript.ts');
 const { contextMessages } = await server.ssrLoadModule('/extension/workspace/request-context.ts');
 const { parseHistory, historyPrefix } = await server.ssrLoadModule('/extension/workspace/conversation-history.ts');
@@ -29,7 +29,7 @@ function stored(messages) {
   return record.messages;
 }
 
-test('text attachments retain original size, duplicate names and literal content through storage and draft restoration', async () => {
+test('text attachments retain original size, duplicate names and literal content through storage and preview', async () => {
   const adapter = new SimpleTextAttachmentAdapter();
   const name = '示例"&<>\n.txt';
   const text = '\n<attachment name="inner">\n<script>文本</script>\n</attachment>\n';
@@ -44,9 +44,6 @@ test('text attachments retain original size, duplicate names and literal content
   assert.equal(new Set(message.attachments.map((item) => item.id)).size, 2);
   assert.deepEqual(message.attachments.map((item) => [item.name, item.bytes, item.content[0].text]),
     [[name, Buffer.byteLength(text), text], [name, 0, '']]);
-  const draft = await restoreQuestion(saved);
-  assert.equal(draft.text, '看附件');
-  assert.deepEqual(await Promise.all(draft.files.map((file) => file.text())), [text, '']);
 });
 
 test('old text and image attachments use recoverable sizes while missing timestamps stay absent', () => {
@@ -63,15 +60,16 @@ test('old text and image attachments use recoverable sizes while missing timesta
   assert.equal(new Set(message.attachments.map((item) => item.id)).size, 3);
 });
 
-test('an image-only message can be restored as a file with identical bytes and name', async () => {
+test('an image-only message retains its preview bytes and name after storage', async () => {
   const adapter = new SimpleImageAttachmentAdapter();
   const file = new File([new Uint8Array([137, 80, 78, 71])], '样本.png', { type: 'image/png' });
   const attachment = await adapter.send(await adapter.add({ file }));
   const [saved] = stored([{ id: 'image', role: 'user', parts: outgoingParts('', [attachment]) }]);
-  const draft = await restoreQuestion(saved);
-  assert.equal(draft.text, '');
-  assert.equal(draft.files[0].name, file.name);
-  assert.deepEqual(await draft.files[0].arrayBuffer(), await file.arrayBuffer());
+  const message = toThreadMessage(saved);
+  assert.deepEqual(message.content, []);
+  assert.equal(message.attachments[0].name, file.name);
+  const image = message.attachments[0].content[0].image;
+  assert.deepEqual(await (await fetch(image)).arrayBuffer(), await file.arrayBuffer());
 });
 
 test('only the latest user-approved context boundary affects future requests and survives reload', () => {

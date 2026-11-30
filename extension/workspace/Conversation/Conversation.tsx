@@ -25,8 +25,7 @@ import { HistorySwitcher } from '../HistorySwitcher/HistorySwitcher';
 import { ConversationSidebar } from '../ConversationSidebar/ConversationSidebar';
 import { ToolActivity } from '../ToolActivity/ToolActivity';
 import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
-import { outgoingParts, restoreQuestion, toThreadMessage, transcript } from '../chat-transcript';
-import { contextError, contextMessages } from '../request-context';
+import { outgoingParts, toThreadMessage, transcript } from '../chat-transcript';
 import './Conversation.scss';
 
 type Props = {
@@ -44,7 +43,7 @@ type Props = {
   onDraftChange: (draft: Draft) => void;
   onModelChange: (connection: Connection) => void;
   onOpenSettings: () => void;
-  onNew: (draft?: Draft) => void;
+  onNew: () => void;
   onSelect: (id: string) => void;
   onDelete: (id: string) => Promise<void>;
 };
@@ -88,7 +87,6 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const [transport] = useState(() => createTransport(() => request.current));
 
   const sending = useRef(false);
-  const [unsentId, setUnsentId] = useState<string>();
   const saveQueue = useRef(Promise.resolve(true));
   const saveCount = useRef(0);
   const requestFailure = useRef('');
@@ -180,7 +178,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
       const submitted: WorkspaceMessage = { id: crypto.randomUUID(), role: 'user', parts, metadata: { createdAt: Date.now() } };
       const next = [...chat.messages, submitted];
       if (await persist(next)) await chat.sendMessage(submitted);
-      else { setUnsentId(submitted.id); chat.setMessages(next); }
+      else chat.setMessages(next);
     } finally { sending.current = false; }
   }
   const runtime = useExternalStoreRuntime({
@@ -221,25 +219,20 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const updatedTimes = useMemo(() => new Map(history.map((row) => [row.id, row.updated])), [history]);
   const sidebar = { updatedTimes, locked, error: historyError, onSettings: onOpenSettings };
 
-  const lastQuestion = visible.slice().reverse().find((message) => message.role === 'user');
-  const errorText = running ? '' : chat.error?.message || latest?.metadata?.failure;
-  const overContext = errorText === contextError;
-  const canShorten = lastQuestion && contextMessages(chat.messages)[0]?.id !== lastQuestion.id;
-  async function editInNewChat() {
-    if (!lastQuestion) return;
-    try { onNew(await restoreQuestion(lastQuestion)); }
-    catch { setSaveError('无法恢复附件，请重新选择文件。'); }
-  }
-  async function retryQuestion(startHere = false) {
-    if (!lastQuestion || locked || !connected || sending.current) return;
+  let lastQuestionIndex = chat.messages.length - 1;
+  while (lastQuestionIndex >= 0 && chat.messages[lastQuestionIndex].role !== 'user') lastQuestionIndex--;
+  const errorText = running ? '' : chat.error?.message || latest?.metadata?.failure ||
+    (incomplete === 'interrupted' ? '回复中断了。' : incomplete === 'filtered' ? '服务过滤了本轮回复。' : '');
+  async function retryQuestion() {
+    if (lastQuestionIndex < 0 || locked || !connected || sending.current) return;
     sending.current = true;
     try {
-      const next = chat.messages.map<WorkspaceMessage>((item) => item.id === lastQuestion.id ? { ...item, metadata: {
-        ...item.metadata, failure: undefined, outcome: undefined, ...(startHere && { contextStart: true }),
-      } } : item);
+      const question = chat.messages[lastQuestionIndex];
+      const next: WorkspaceMessage[] = [...chat.messages.slice(0, lastQuestionIndex), { ...question, metadata: {
+        ...question.metadata, failure: undefined, outcome: undefined,
+      } }];
       if (!await persist(next)) return;
       chat.setMessages(next);
-      setUnsentId(undefined);
       await chat.regenerate();
     } finally { sending.current = false; }
   }
@@ -285,22 +278,16 @@ export default function Conversation({ id, entry, connection, preferred, profile
               onApproval={(approvalId, approved) => { void chat.addToolApprovalResponse({ id: approvalId, approved }); }} />)}
             {errorText && <div className='conversation-error' role='alert'>
               <span>{errorText}</span>
-              <div className='conversation-error-actions'>
-                {overContext ? canShorten && <button type='button' className='quiet-control' disabled={locked || !connected}
-                  onClick={() => void retryQuestion(true)}>仅用本轮提问重试</button> : <button type='button' className='quiet-control' disabled={locked || !connected}
-                  onClick={() => void retryQuestion()}>重试</button>}
-                {lastQuestion && <button type='button' className='quiet-control' disabled={locked} onClick={editInNewChat}>带到新会话编辑</button>}
-                <button type='button' className='quiet-control' onClick={onOpenSettings}>编辑聊天</button>
-              </div>
+              {lastQuestionIndex >= 0 && <div className='conversation-error-actions'>
+                <button type='button' className='quiet-control' disabled={locked || !connected}
+                  onClick={() => void retryQuestion()}>重试</button>
+              </div>}
             </div>}
-            {latest?.role === 'assistant' && (incomplete === 'length' || incomplete === 'stopped' || incomplete === 'interrupted') && !running && <button type='button'
+            {latest?.role === 'assistant' && (incomplete === 'length' || incomplete === 'stopped') && !errorText && !running && <button type='button'
               className='continue-reply quiet-control' disabled={locked || !connected} onClick={() => void sendQuestion([{ type: 'text', text: '继续回答' }])}>继续回答</button>}
-            {incomplete === 'filtered' && !running && <button type='button' className='continue-reply quiet-control'
-              disabled={locked} onClick={editInNewChat}>带到新会话编辑</button>}
-            {latest?.role === 'user' && latest.metadata?.createdAt && incomplete !== 'filtered' && !saveError && !errorText && !running && !saving && !sending.current && <button type='button' className='continue-reply quiet-control' disabled={locked || !connected} onClick={() => void retryQuestion()}>{unsentId ? '发送已保存的提问' : '重新发送提问'}</button>}
+            {latest?.role === 'user' && latest.metadata?.createdAt && !saveError && !errorText && !running && !saving && !sending.current && <button type='button' className='continue-reply quiet-control' disabled={locked || !connected} onClick={() => void retryQuestion()}>重试</button>}
             {saveError && <div className='conversation-error' role='alert'>{saveError}
-              <div className='conversation-error-actions'><button type='button' className='quiet-control' disabled={locked} onClick={() => void persist(chat.messages)}>重新保存</button>
-                {lastQuestion && <button type='button' className='quiet-control' disabled={locked} onClick={editInNewChat}>带到新会话编辑</button>}</div>
+              <div className='conversation-error-actions'><button type='button' className='quiet-control' disabled={locked} onClick={() => void persist(chat.messages)}>重新保存</button></div>
             </div>}
       </Thread>
     </AssistantRuntimeProvider>

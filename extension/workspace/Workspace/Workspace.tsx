@@ -120,11 +120,9 @@ export function Workspace({ profile: initialProfile, source, history: initialHis
     });
   }
 
-  function startNew(draft?: Draft) {
+  function startNew() {
     leaveSession();
-    const id = crypto.randomUUID();
-    if (draft) drafts.current.set(id, draft);
-    setSession({ id, model: connection.model, configVersion });
+    setSession({ id: crypto.randomUUID(), model: connection.model, configVersion });
   }
 
   function changeModel(choice: Connection) {

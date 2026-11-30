@@ -7,7 +7,6 @@ import type { CompleteAttachment, SourceMessagePart, TextMessagePart, ThreadMess
 import type { WorkspaceMessage } from './agent';
 import { historyPart, messageMetadata } from './conversation-history';
 import type { HistoryMessage } from './conversation-history';
-import type { Draft } from './Workspace/Workspace';
 
 type SavedAttachment = CompleteAttachment & { bytes?: number; storedTextSize?: boolean };
 
@@ -94,18 +93,4 @@ export function outgoingParts(text: string, files: readonly CompleteAttachment[]
     }
   }
   return parts;
-}
-
-export async function restoreQuestion(message: HistoryMessage): Promise<Draft> {
-  const text: string[] = [];
-  const files: File[] = [];
-  for (const [index, part] of message.parts.entries()) {
-    const file = readAttachment(part, `${message.id}:${index}`);
-    if (!file && part.type === 'text') text.push(part.text);
-    if (!file) continue;
-    const body = file.content[0];
-    if (body.type === 'image') files.push(new File([await (await fetch(body.image)).blob()], file.name, { type: file.contentType }));
-    if (body.type === 'text') files.push(new File([body.text], file.name, { type: file.contentType }));
-  }
-  return { text: text.join('\n'), files };
 }
