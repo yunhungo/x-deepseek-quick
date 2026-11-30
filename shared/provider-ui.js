@@ -166,7 +166,6 @@ export function mountServiceSettings(root, providers, { value, save, order, save
     const row = element('div', 'settings-service-row');
     const handle = element('button', 'settings-reorder');
     handle.type = 'button';
-    handle.draggable = true;
     handle.title = '拖拽排序，或按 ↑ ↓';
     handle.setAttribute('aria-label', `调整 ${providerName(provider)} 的顺序`);
     handle.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown');
@@ -225,13 +224,31 @@ export function mountServiceSettings(root, providers, { value, save, order, save
     }
   }
 
-  let dragged;
-  let target;
+  let drag;
 
   function showDrop(entry, side) {
-    target?.row.removeAttribute('data-drop');
-    target = entry;
+    if (drag.destination === entry && drag.side === side) return;
+    drag.destination?.row.removeAttribute('data-drop');
+    drag.destination = entry;
+    drag.side = side;
     if (entry) entry.row.dataset.drop = side;
+  }
+
+  function updateDrop(event) {
+    const { clientX: x, clientY: y } = event;
+    const bounds = list.getBoundingClientRect();
+    if (x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom) {
+      showDrop();
+      return;
+    }
+    for (const entry of ordered) {
+      const rect = entry.row.getBoundingClientRect();
+      if (y >= rect.bottom) continue;
+      if (entry === drag.source) showDrop();
+      else showDrop(entry, y < rect.top + rect.height / 2 ? 'before' : 'after');
+      return;
+    }
+    showDrop();
   }
 
   async function move(entry, destination, side) {
@@ -272,44 +289,35 @@ export function mountServiceSettings(root, providers, { value, save, order, save
       const destination = ordered[ordered.indexOf(entry) + step];
       if (destination) void move(entry, destination, step < 0 ? 'before' : 'after');
     };
-    handle.ondragstart = (event) => {
-      if (saving) {
-        event.preventDefault();
-        return;
-      }
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', id);
-      dragged = entry;
-      row.dataset.dragging = '';
+    handle.onpointerdown = (event) => {
+      if (saving || drag || event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      handle.focus({ preventScroll: true });
+      handle.setPointerCapture(event.pointerId);
+      drag = { source: entry, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
     };
-    handle.ondragend = () => {
-      dragged = undefined;
+    handle.onpointermove = (event) => {
+      if (event.pointerId !== drag?.pointerId) return;
+      if (!drag.started) {
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+        drag.started = true;
+        row.dataset.dragging = '';
+      }
+      updateDrop(event);
+    };
+    const finish = (event) => {
+      if (event.pointerId !== drag?.pointerId) return;
+      const dropped = event.type === 'pointerup' && drag.started;
+      if (dropped) updateDrop(event);
+      const { destination, side } = drag;
       delete row.dataset.dragging;
       showDrop();
+      drag = undefined;
+      if (dropped && destination) void move(entry, destination, side);
     };
-    const sideAt = (event) => {
-      const { top, height } = row.getBoundingClientRect();
-      return event.clientY < top + height / 2 ? 'before' : 'after';
-    };
-    row.ondragover = (event) => {
-      if (!dragged || dragged === entry) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'move';
-      const side = sideAt(event);
-      if (target !== entry || row.dataset.drop !== side) showDrop(entry, side);
-    };
-    row.ondragleave = (event) => {
-      if (target === entry && !row.contains(event.relatedTarget)) showDrop();
-    };
-    row.ondrop = (event) => {
-      if (!dragged) return;
-      event.preventDefault();
-      const source = dragged;
-      dragged = undefined;
-      delete source.row.dataset.dragging;
-      showDrop();
-      void move(source, entry, sideAt(event));
-    };
+    handle.onpointerup = finish;
+    handle.onpointercancel = finish;
+    handle.onlostpointercapture = finish;
   }
   render();
 

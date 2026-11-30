@@ -224,6 +224,8 @@
   padding: 0;
   color: var(--service-muted);
   cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
 .settings-reorder:active { cursor: grabbing; }
 .settings-reorder::before {
