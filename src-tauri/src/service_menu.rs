@@ -440,7 +440,7 @@ pub fn set_service_shortcut(app: AppHandle, shortcut: String) -> Result<(), Stri
     }
     let sessions = app.state::<Sessions>();
     if open_shortcut::same_combination(&shortcut, &sessions.open_shortcut()) {
-        return Err("切换和打开需要不同的快捷键。".into());
+        return Err("切换服务和显示／隐藏窗口需要不同的快捷键。".into());
     }
     #[cfg(target_os = "macos")]
     return sessions.set_shortcut(shortcut);

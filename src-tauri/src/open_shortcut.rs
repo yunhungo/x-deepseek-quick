@@ -1,11 +1,12 @@
 // @created 2026-11-18
-// @description 注册并保存用于唤起桌面主窗口的系统快捷键
+// @description 注册并保存用于显示或隐藏桌面主窗口的系统快捷键
 // @author yunhungo
 
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::{
+    MAIN_LABEL,
     providers::{Sessions, shortcut_valid},
     reveal,
 };
@@ -14,9 +15,25 @@ fn register(app: &AppHandle, shortcut: &str) -> Result<(), tauri_plugin_global_s
     app.global_shortcut()
         .on_shortcut(shortcut, |app, _, event| {
             if event.state() == ShortcutState::Pressed {
-                reveal(app);
+                toggle_main_window(app);
             }
         })
+}
+
+fn toggle_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false)
+        && !window.is_minimized().unwrap_or(false)
+        && window.is_focused().unwrap_or(false)
+    {
+        if let Err(error) = window.hide() {
+            eprintln!("DSQuick: 无法隐藏主窗口 ({error})");
+        }
+    } else {
+        reveal(app);
+    }
 }
 
 pub fn install(app: &AppHandle) {
@@ -44,7 +61,7 @@ pub fn set_open_shortcut(app: AppHandle, shortcut: String) -> Result<(), String>
     }
     let sessions = app.state::<Sessions>();
     if same_combination(&shortcut, &sessions.shortcut()) {
-        return Err("切换和打开需要不同的快捷键。".into());
+        return Err("切换服务和显示／隐藏窗口需要不同的快捷键。".into());
     }
     let previous = sessions.open_shortcut();
     let manager = app.global_shortcut();

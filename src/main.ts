@@ -38,6 +38,8 @@ function bindShortcut(selector: string, value: string, command: string) {
   }
   button.onclick = () => {
     if (saving) return;
+    // WKWebView does not give a button keyboard focus on a mouse click.
+    button.focus({ preventScroll: true });
     recording = true;
     status.textContent = '';
     button.textContent = '按下组合键';
@@ -109,8 +111,18 @@ async function init() {
     return;
   }
   document.body.insertAdjacentHTML('beforeend', chatDialog);
-  const editChat = mountWorkspaceSettings(document, refresh, mountSettingsSelect);
   type Preferences = [string, string, string, boolean, string[]];
+  const [, shortcut, launch, registered] = await invoke<Preferences>('get_service_preferences');
+  const openRow = document.querySelector<HTMLElement>('#open-shortcut-row');
+  if (openRow) openRow.hidden = false;
+  bindShortcut('#service-shortcut', shortcut, 'set_service_shortcut');
+  bindShortcut('#open-shortcut', launch, 'set_open_shortcut');
+  if (!registered) {
+    const status = document.querySelector<HTMLElement>('.settings-status');
+    if (status) status.textContent = `${formatShortcut(launch)} 未能注册，请换一个快捷键。`;
+  }
+
+  const editChat = mountWorkspaceSettings(document, refresh, mountSettingsSelect);
   async function refresh() {
     const profiles = await listChats();
     await invoke('sync_api_chats', { chats: profiles.map(({ id, name }) => ({ id, name })) });
@@ -134,15 +146,6 @@ async function init() {
   }
   await listen('edit-active-chat', editRequested);
   await editRequested();
-  const [, shortcut, launch, registered] = await invoke<Preferences>('get_service_preferences');
-  const openRow = document.querySelector<HTMLElement>('#open-shortcut-row');
-  if (openRow) openRow.hidden = false;
-  bindShortcut('#service-shortcut', shortcut, 'set_service_shortcut');
-  bindShortcut('#open-shortcut', launch, 'set_open_shortcut');
-  if (!registered) {
-    const status = document.querySelector<HTMLElement>('.settings-status');
-    if (status) status.textContent = `${formatShortcut(launch)} 未能注册，请换一个快捷键。`;
-  }
 }
 
 void init().catch(() => {
