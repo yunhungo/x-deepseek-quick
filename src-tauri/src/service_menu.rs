@@ -181,11 +181,22 @@ fn local_window(app: &AppHandle, picker: bool) -> tauri::Result<WebviewWindow> {
     if picker {
         builder = builder
             .inner_size(PICKER_WIDTH, picker_height(PROVIDERS.len()))
-            .visible(false)
             .decorations(false)
             .resizable(false)
             .always_on_top(true)
-            .skip_taskbar(true)
+            .skip_taskbar(true);
+    } else {
+        builder = builder
+            .inner_size(510.0, 540.0)
+            .min_inner_size(350.0, 380.0);
+        #[cfg(target_os = "macos")]
+        {
+            builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay);
+        }
+    }
+    if picker || cfg!(target_os = "macos") {
+        builder = builder
+            .visible(false)
             .transparent(true)
             .background_color(tauri::window::Color(0, 0, 0, 0))
             .effects(
@@ -196,22 +207,21 @@ fn local_window(app: &AppHandle, picker: bool) -> tauri::Result<WebviewWindow> {
                     .radius(20.0)
                     .build(),
             );
-    } else {
-        builder = builder
-            .inner_size(510.0, 540.0)
-            .min_inner_size(350.0, 380.0);
     }
     let window = builder.build()?;
-    if picker {
-        #[cfg(target_os = "macos")]
-        {
-            if let Err(error) = crate::configure_macos_window(&window) {
+    #[cfg(target_os = "macos")]
+    {
+        let handle = window.clone();
+        window.run_on_main_thread(move || {
+            if picker && let Err(error) = crate::configure_macos_window(&handle) {
                 eprintln!("DSQuick: 无法设置选择器圆角 ({error})");
             }
-            if let Err(error) = crate::macos_glass::apply(&window) {
-                eprintln!("DSQuick: 无法设置选择器模糊 ({error})");
+            if let Err(error) = crate::macos_glass::apply(&handle) {
+                eprintln!("DSQuick: 无法设置 {label} 窗口模糊 ({error})");
             }
-        }
+        })?;
+    }
+    if picker {
         let handle = window.clone();
         let app = app.clone();
         window.on_window_event(move |event| {

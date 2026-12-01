@@ -11,6 +11,8 @@
   --service-edge: #20202022;
   --service-glass: #fafafaed;
   --service-page: #f4f4f4;
+  --service-settings-glass: #ffffffa6;
+  --service-settings-glass-muted: #393939;
   --service-dialog: #fff;
   --service-field: #f8f8f8;
   --service-scrim: #10101255;
@@ -34,6 +36,8 @@
   --service-edge: #ffffff29;
   --service-glass: #222222ed;
   --service-page: #191919;
+  --service-settings-glass: #101010b8;
+  --service-settings-glass-muted: #ccc;
   --service-dialog: #222;
   --service-field: #292929;
   --service-scrim: #0008;
@@ -195,6 +199,21 @@
   color: var(--service-text);
   font: var(--service-font)/1.55 system-ui, sans-serif;
 }
+.settings-page[data-surface='desktop'] {
+  --service-muted: var(--service-settings-glass-muted);
+  --settings-titlebar-inset: 32px;
+  background: var(--service-settings-glass);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .settings-page[data-surface='desktop'] { background: var(--service-page); }
+}
+.settings-titlebar-drag {
+  position: fixed;
+  inset: 0 0 auto 78px;
+  z-index: 1;
+  block-size: var(--settings-titlebar-inset);
+  user-select: none;
+}
 .settings-page *,
 .settings-page *::before,
 .settings-page *::after { box-sizing: border-box; }
@@ -280,7 +299,7 @@
   --settings-edit-width: 48px;
 }
 .settings-page .settings-shell {
-  padding: clamp(18px, 4vw, 32px) 16px 24px;
+  padding: calc(clamp(18px, 4vw, 32px) + var(--settings-titlebar-inset, 0px)) 16px 24px;
 }
 .settings-page .settings-heading {
   align-items: center;

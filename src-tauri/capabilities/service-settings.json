@@ -2,5 +2,5 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "service-settings",
   "windows": ["settings"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "allow-sync-api-chats", "allow-take-chat-to-edit", "allow-get-service-preferences", "allow-set-default-provider", "allow-set-provider-order", "allow-set-service-shortcut", "allow-set-open-shortcut", "allow-open-provider"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize", "allow-sync-api-chats", "allow-take-chat-to-edit", "allow-get-service-preferences", "allow-set-default-provider", "allow-set-provider-order", "allow-set-service-shortcut", "allow-set-open-shortcut", "allow-open-provider"]
 }

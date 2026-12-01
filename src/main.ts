@@ -51,6 +51,10 @@ async function init() {
     if (!receivedHighlight) show(initial);
     return;
   }
+  if (isMac) {
+    document.body.dataset.surface = 'desktop';
+    document.querySelector('.settings-titlebar-drag')?.removeAttribute('hidden');
+  }
   document.body.insertAdjacentHTML('beforeend', chatDialog);
   type Preferences = [string, string, string, boolean, string[]];
   const [, shortcut, launch, registered] = await invoke<Preferences>('get_service_preferences');
