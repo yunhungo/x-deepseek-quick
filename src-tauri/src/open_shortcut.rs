@@ -2,6 +2,8 @@
 // @description 注册并保存用于显示或隐藏桌面主窗口的系统快捷键
 // @author yunhungo
 
+use std::sync::mpsc;
+
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -13,10 +15,20 @@ use crate::{
 
 fn register(app: &AppHandle, shortcut: &str) -> Result<(), tauri_plugin_global_shortcut::Error> {
     app.global_shortcut()
-        .on_shortcut(shortcut, |app, _, event| {
-            if event.state() == ShortcutState::Pressed {
-                toggle_main_window(app);
+        .on_shortcut(shortcut, |app, shortcut, event| {
+            if event.state() != ShortcutState::Pressed {
+                return;
             }
+            let handle = app.clone();
+            let pressed = *shortcut;
+            let _ = app.run_on_main_thread(move || {
+                let saved = handle.state::<Sessions>().open_shortcut();
+                if saved.parse::<Shortcut>().ok() == Some(pressed)
+                    && !crate::service_menu::settings_focused(&handle)
+                {
+                    toggle_main_window(&handle);
+                }
+            });
         })
 }
 
@@ -38,6 +50,14 @@ fn toggle_main_window(app: &AppHandle) {
 
 pub fn install(app: &AppHandle) {
     let shortcut = app.state::<Sessions>().open_shortcut();
+    if shortcut.is_empty() {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if let Err(error) = crate::macos_shortcut::check_availability(&shortcut) {
+        eprintln!("DSQuick: 无法注册唤起快捷键 ({error})");
+        return;
+    }
     if let Err(error) = register(app, &shortcut) {
         eprintln!("DSQuick: 无法注册唤起快捷键 ({error})");
     }
@@ -47,22 +67,92 @@ pub fn is_registered(app: &AppHandle, shortcut: &str) -> bool {
     app.global_shortcut().is_registered(shortcut)
 }
 
-pub fn same_combination(left: &str, right: &str) -> bool {
+fn same_combination(left: &str, right: &str) -> bool {
     left.parse::<Shortcut>()
         .ok()
         .zip(right.parse::<Shortcut>().ok())
         .is_some_and(|(left, right)| left == right)
 }
 
+pub fn validate(shortcut: &str, other: &str, other_label: &str) -> Result<(), String> {
+    if shortcut.is_empty() {
+        return Ok(());
+    }
+    if !shortcut_valid(shortcut) {
+        return Err("请搭配 Ctrl、Alt 或 Command / Win，并选择字母、数字或空格。".into());
+    }
+    if same_combination(shortcut, other) {
+        return Err(format!("此组合已用于「{other_label}」，请换一个快捷键。"));
+    }
+    let reserved = if cfg!(target_os = "macos") {
+        &[
+            "Super+R",
+            "Super+Q",
+            "Super+W",
+            "Super+M",
+            "Super+H",
+            "Alt+Super+H",
+            "Super+A",
+            "Super+C",
+            "Super+V",
+            "Super+X",
+            "Super+Z",
+            "Shift+Super+Z",
+            "Super+J",
+            "Shift+Super+L",
+            "Ctrl+Super+F",
+            "Ctrl+R",
+            "Ctrl+Q",
+            "Ctrl+W",
+        ][..]
+    } else {
+        &[
+            "Ctrl+R", "Ctrl+Q", "Ctrl+W", "Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z",
+            "Ctrl+Y", "Ctrl+J", "Ctrl+L", "Super+R", "Super+Q", "Super+W",
+        ][..]
+    };
+    if reserved
+        .iter()
+        .any(|entry| same_combination(shortcut, entry))
+    {
+        return Err("此组合已用于 DSQuick 的其他操作，请换一个快捷键。".into());
+    }
+    Ok(())
+}
+
+// Keep the availability check, registration and preference update in one main-thread operation.
+pub fn update_on_main_thread(
+    app: &AppHandle,
+    update: impl FnOnce(&AppHandle) -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    let (sender, receiver) = mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(update(&handle));
+    })
+    .map_err(|error| error.to_string())?;
+    receiver.recv().map_err(|error| error.to_string())?
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn check_service_availability(app: &AppHandle, shortcut: &str) -> Result<(), String> {
+    let manager = app.global_shortcut();
+    manager.register(shortcut).map_err(|_| UNAVAILABLE)?;
+    manager
+        .unregister(shortcut)
+        .map_err(|error| error.to_string())
+}
+
+pub const UNAVAILABLE: &str = "系统无法注册此组合，可能已被其他应用占用。请换一个快捷键。";
+
 #[tauri::command]
 pub fn set_open_shortcut(app: AppHandle, shortcut: String) -> Result<(), String> {
-    if !shortcut_valid(&shortcut) {
-        return Err("请使用 Command、Ctrl 或 Option，并搭配字母、数字或空格。".into());
-    }
+    update_on_main_thread(&app, move |app| replace(app, shortcut))
+}
+
+fn replace(app: &AppHandle, shortcut: String) -> Result<(), String> {
     let sessions = app.state::<Sessions>();
-    if same_combination(&shortcut, &sessions.shortcut()) {
-        return Err("切换服务和显示／隐藏窗口需要不同的快捷键。".into());
-    }
+    validate(&shortcut, &sessions.shortcut(), "切换服务")?;
     let previous = sessions.open_shortcut();
     let manager = app.global_shortcut();
     let previously_registered = manager.is_registered(previous.as_str());
@@ -70,15 +160,23 @@ pub fn set_open_shortcut(app: AppHandle, shortcut: String) -> Result<(), String>
         return Ok(());
     }
 
-    register(&app, &shortcut).map_err(|_| "此快捷键不可用，请换一个组合。")?;
+    if !shortcut.is_empty() {
+        #[cfg(target_os = "macos")]
+        crate::macos_shortcut::check_availability(&shortcut)?;
+        register(app, &shortcut).map_err(|_| UNAVAILABLE)?;
+    }
     if previously_registered && let Err(error) = manager.unregister(previous.as_str()) {
-        let _ = manager.unregister(shortcut.as_str());
+        if !shortcut.is_empty() {
+            let _ = manager.unregister(shortcut.as_str());
+        }
         return Err(error.to_string());
     }
     if let Err(error) = sessions.set_open_shortcut(shortcut.clone()) {
-        let _ = manager.unregister(shortcut.as_str());
+        if !shortcut.is_empty() {
+            let _ = manager.unregister(shortcut.as_str());
+        }
         if previously_registered {
-            let _ = register(&app, &previous);
+            let _ = register(app, &previous);
         }
         return Err(error);
     }

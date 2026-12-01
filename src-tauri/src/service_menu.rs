@@ -50,7 +50,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         if cfg!(target_os = "macos") {
             None
         } else {
-            Some(sessions.shortcut())
+            let shortcut = sessions.shortcut();
+            (!shortcut.is_empty()).then_some(shortcut)
         },
     )?)?;
     services.append(&MenuItem::with_id(
@@ -297,7 +298,6 @@ pub fn cancel_keyboard_cycle(app: &AppHandle) {
     }
 }
 
-#[cfg(target_os = "macos")]
 pub fn settings_focused(app: &AppHandle) -> bool {
     app.get_webview_window(SETTINGS)
         .is_some_and(|window| window.is_focused().unwrap_or(false))
@@ -428,34 +428,33 @@ pub async fn edit_active_chat(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn set_service_shortcut(app: AppHandle, shortcut: String) -> Result<(), String> {
-    if !providers::shortcut_valid(&shortcut) {
-        return Err("请同时按住 Ctrl、Option 或 Command 之一，再按字母、数字或空格。".into());
-    }
-    if [
-        "Ctrl+R", "Super+R", "Ctrl+Q", "Super+Q", "Ctrl+W", "Super+W",
-    ]
-    .contains(&shortcut.as_str())
-    {
-        return Err("此组合已被窗口操作使用。".into());
-    }
+    open_shortcut::update_on_main_thread(&app, move |app| update_service_shortcut(app, shortcut))
+}
+
+fn update_service_shortcut(app: &AppHandle, shortcut: String) -> Result<(), String> {
     let sessions = app.state::<Sessions>();
-    if open_shortcut::same_combination(&shortcut, &sessions.open_shortcut()) {
-        return Err("切换服务和显示／隐藏窗口需要不同的快捷键。".into());
+    open_shortcut::validate(&shortcut, &sessions.open_shortcut(), "显示／隐藏窗口")?;
+    if !shortcut.is_empty() {
+        #[cfg(target_os = "macos")]
+        crate::macos_shortcut::check_availability(&shortcut)?;
+        #[cfg(not(target_os = "macos"))]
+        open_shortcut::check_service_availability(app, &shortcut)?;
     }
     #[cfg(target_os = "macos")]
     return sessions.set_shortcut(shortcut);
 
     #[cfg(not(target_os = "macos"))]
-    let item = service_menu(&app)
+    let item = service_menu(app)
         .and_then(|menu| menu.get(CYCLE))
         .and_then(|entry| entry.as_menuitem().cloned())
         .ok_or("快捷切换菜单暂不可用")?;
     #[cfg(not(target_os = "macos"))]
     {
-        item.set_accelerator(Some(shortcut.clone()))
+        item.set_accelerator((!shortcut.is_empty()).then_some(shortcut.as_str()))
             .map_err(|err| err.to_string())?;
         if let Err(err) = sessions.set_shortcut(shortcut) {
-            let _ = item.set_accelerator(Some(sessions.shortcut()));
+            let previous = sessions.shortcut();
+            let _ = item.set_accelerator((!previous.is_empty()).then_some(previous));
             return Err(err);
         }
         Ok(())

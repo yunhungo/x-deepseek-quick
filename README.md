@@ -34,7 +34,7 @@ npm run tauri build -- --bundles app
 
 macOS 成果为 `src-tauri/target/release/bundle/macos/DSQuick.app`。其他系统运行 `npm run tauri build`，在 `src-tauri/target/release/bundle/` 获取对应安装包。桌面库仅生成 `rlib`，不生成移动端库。
 
-桌面版沿用已有的 Google AI、千问、Qwen 和 ChatGPT 官网入口。桌面设置可分别修改「切换」和「显示／隐藏窗口」。macOS 默认用 Ctrl+M 切换服务。App 运行时按 Command+Space 唤回主窗口，主窗口在前台时再按一次即可隐藏。若组合键已被系统或其他应用占用，可在设置中改键。Command+W 隐藏主窗口，Command+Q 退出 App。
+桌面版沿用已有的 Google AI、千问、Qwen 和 ChatGPT 官网入口。在「服务设置」中，点击快捷键即可录入新组合或手动选择。保存时会检查冲突，点击快捷键右侧的 × 可取消绑定。macOS 默认用 Ctrl+M 切换服务。Command+Space 可用时，按一次唤回主窗口，再按一次隐藏。Command+W 隐藏主窗口，Command+Q 退出 App。
 
 macOS 隐藏原生标题栏与交通灯，顶部空白可拖动；按钮和输入控件优先接收点击。整个窗口采用 20px 圆角，最小尺寸为 420 × 480。窗口大小和位置自动保存。
 

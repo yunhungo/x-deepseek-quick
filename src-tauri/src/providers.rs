@@ -246,10 +246,10 @@ impl Sessions {
         if !ordered_ids(&[], &preferences.api_chats).contains(&preferences.default_provider) {
             preferences.default_provider = DEEPSEEK.into();
         }
-        if !shortcut_valid(&preferences.shortcut) {
+        if !preferences.shortcut.is_empty() && !shortcut_valid(&preferences.shortcut) {
             preferences.shortcut = DEFAULT_SHORTCUT.into();
         }
-        if !shortcut_valid(&preferences.open_shortcut) {
+        if !preferences.open_shortcut.is_empty() && !shortcut_valid(&preferences.open_shortcut) {
             preferences.open_shortcut = DEFAULT_OPEN_SHORTCUT.into();
         }
         Ok(Self {

@@ -1,0 +1,28 @@
+<!--
+ @created 2026-12-01
+ @description 提供快捷键录入、手动选择和确认保存界面
+ @author yunhungo
+-->
+<dialog id="shortcut-editor" aria-labelledby="shortcut-editor-title">
+  <form>
+    <fieldset>
+      <h2 id="shortcut-editor-title"></h2>
+      <button type="button" class="shortcut-capture" aria-describedby="shortcut-help"></button>
+      <p id="shortcut-help">按下新组合键，或在下方手动选择。</p>
+      <div class="shortcut-key-controls">
+        <label><input type="checkbox" value="Ctrl" /> Ctrl</label>
+        <label><input type="checkbox" value="Alt" /> <span data-alt>Alt</span></label>
+        <label><input type="checkbox" value="Shift" /> Shift</label>
+        <label><input type="checkbox" value="Super" /> <span data-super>Win</span></label>
+        <select aria-label="字母、数字或空格">
+          <option value="">选择按键</option>
+        </select>
+      </div>
+      <p class="settings-field-error" role="alert"></p>
+      <footer class="shortcut-editor-actions">
+        <button type="button" class="settings-text-button" data-cancel>取消</button>
+        <button type="submit" class="settings-text-button shortcut-save">保存</button>
+      </footer>
+    </fieldset>
+  </form>
+</dialog>
