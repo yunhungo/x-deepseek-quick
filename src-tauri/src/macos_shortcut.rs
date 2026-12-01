@@ -106,10 +106,12 @@ pub fn check_availability(shortcut: &str) -> Result<(), String> {
                 .objectForKey(&modifiers_key)
                 .is_some_and(|value| value.unsignedIntValue() == modifiers)
     }) {
-        return Err("此组合已被 macOS 系统快捷键占用，请换一个快捷键。".into());
+        return Err(crate::open_shortcut::CONFLICT.into());
     }
 
     const EXCLUSIVE: u32 = 1;
+    // Carbon's eventHotKeyExistsErr.
+    const ALREADY_REGISTERED: i32 = -9878;
     let id = EventHotKeyId {
         signature: u32::from_be_bytes(*b"DSQK"),
         id: 1,
@@ -126,6 +128,9 @@ pub fn check_availability(shortcut: &str) -> Result<(), String> {
             &mut probe,
         )
     };
+    if result == ALREADY_REGISTERED {
+        return Err(crate::open_shortcut::CONFLICT.into());
+    }
     if result != 0 {
         return Err(crate::open_shortcut::UNAVAILABLE.into());
     }

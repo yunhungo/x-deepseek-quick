@@ -5,7 +5,9 @@
 use std::sync::mpsc;
 
 use tauri::{AppHandle, Manager};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{
+    Error as ShortcutError, GlobalShortcutExt, Shortcut, ShortcutState,
+};
 
 use crate::{
     MAIN_LABEL,
@@ -13,7 +15,10 @@ use crate::{
     reveal,
 };
 
-fn register(app: &AppHandle, shortcut: &str) -> Result<(), tauri_plugin_global_shortcut::Error> {
+pub const CONFLICT: &str = "检测到快捷键冲突";
+pub const UNAVAILABLE: &str = "无法注册快捷键";
+
+fn register(app: &AppHandle, shortcut: &str) -> Result<(), ShortcutError> {
     app.global_shortcut()
         .on_shortcut(shortcut, |app, shortcut, event| {
             if event.state() != ShortcutState::Pressed {
@@ -74,7 +79,7 @@ fn same_combination(left: &str, right: &str) -> bool {
         .is_some_and(|(left, right)| left == right)
 }
 
-pub fn validate(shortcut: &str, other: &str, other_label: &str) -> Result<(), String> {
+pub fn validate(shortcut: &str, other: &str) -> Result<(), String> {
     if shortcut.is_empty() {
         return Ok(());
     }
@@ -82,7 +87,7 @@ pub fn validate(shortcut: &str, other: &str, other_label: &str) -> Result<(), St
         return Err("请搭配 Ctrl、Alt 或 Command / Win，并选择字母、数字或空格。".into());
     }
     if same_combination(shortcut, other) {
-        return Err(format!("此组合已用于「{other_label}」，请换一个快捷键。"));
+        return Err(CONFLICT.into());
     }
     let reserved = if cfg!(target_os = "macos") {
         &[
@@ -115,7 +120,7 @@ pub fn validate(shortcut: &str, other: &str, other_label: &str) -> Result<(), St
         .iter()
         .any(|entry| same_combination(shortcut, entry))
     {
-        return Err("此组合已用于 DSQuick 的其他操作，请换一个快捷键。".into());
+        return Err(CONFLICT.into());
     }
     Ok(())
 }
@@ -137,13 +142,23 @@ pub fn update_on_main_thread(
 #[cfg(not(target_os = "macos"))]
 pub fn check_service_availability(app: &AppHandle, shortcut: &str) -> Result<(), String> {
     let manager = app.global_shortcut();
-    manager.register(shortcut).map_err(|_| UNAVAILABLE)?;
+    manager.register(shortcut).map_err(registration_error)?;
     manager
         .unregister(shortcut)
         .map_err(|error| error.to_string())
 }
 
-pub const UNAVAILABLE: &str = "系统无法注册此组合，可能已被其他应用占用。请换一个快捷键。";
+fn registration_error(error: ShortcutError) -> &'static str {
+    // The plugin preserves the upstream AlreadyRegistered error as a message.
+    match error {
+        ShortcutError::GlobalHotkey(message)
+            if message.starts_with("HotKey already registered:") =>
+        {
+            CONFLICT
+        }
+        _ => UNAVAILABLE,
+    }
+}
 
 #[tauri::command]
 pub fn set_open_shortcut(app: AppHandle, shortcut: String) -> Result<(), String> {
@@ -152,7 +167,7 @@ pub fn set_open_shortcut(app: AppHandle, shortcut: String) -> Result<(), String>
 
 fn replace(app: &AppHandle, shortcut: String) -> Result<(), String> {
     let sessions = app.state::<Sessions>();
-    validate(&shortcut, &sessions.shortcut(), "切换服务")?;
+    validate(&shortcut, &sessions.shortcut())?;
     let previous = sessions.open_shortcut();
     let manager = app.global_shortcut();
     let previously_registered = manager.is_registered(previous.as_str());
@@ -163,7 +178,7 @@ fn replace(app: &AppHandle, shortcut: String) -> Result<(), String> {
     if !shortcut.is_empty() {
         #[cfg(target_os = "macos")]
         crate::macos_shortcut::check_availability(&shortcut)?;
-        register(app, &shortcut).map_err(|_| UNAVAILABLE)?;
+        register(app, &shortcut).map_err(registration_error)?;
     }
     if previously_registered && let Err(error) = manager.unregister(previous.as_str()) {
         if !shortcut.is_empty() {
@@ -192,5 +207,17 @@ mod tests {
         assert!(same_combination("Ctrl+Alt+M", "Alt+Ctrl+M"));
         assert!(!same_combination("Super+Space", "Ctrl+Space"));
         assert!(!same_combination("Invalid", "Invalid"));
+    }
+
+    #[test]
+    fn confirmed_conflicts_use_the_same_message() {
+        assert_eq!(validate("Ctrl+M", "Ctrl+M"), Err(CONFLICT.into()));
+        assert_eq!(validate("Ctrl+R", ""), Err(CONFLICT.into()));
+        assert_eq!(
+            registration_error(ShortcutError::GlobalHotkey(
+                "HotKey already registered: Ctrl+M".into()
+            )),
+            CONFLICT
+        );
     }
 }

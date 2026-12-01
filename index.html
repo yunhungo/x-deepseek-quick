@@ -23,26 +23,32 @@
       </section>
       <section class="settings-section" aria-labelledby="shortcut-title">
         <h2 id="shortcut-title">快捷键</h2>
-        <div class="shortcut-row">
-          <label for="service-shortcut">切换服务</label>
-          <div class="shortcut-actions">
-            <button type="button" id="service-shortcut" aria-label="更改切换服务快捷键">Ctrl+M</button>
-            <button type="button" id="clear-service-shortcut" class="shortcut-remove" aria-label="移除切换服务快捷键" title="移除快捷键" hidden>
-              <span aria-hidden="true"></span>
-            </button>
+        <div class="shortcut-setting">
+          <div class="shortcut-row">
+            <label for="service-shortcut">切换服务</label>
+            <div class="shortcut-actions">
+              <button type="button" id="service-shortcut" aria-label="更改切换服务快捷键">Ctrl+M</button>
+              <button type="button" id="clear-service-shortcut" class="shortcut-remove" aria-label="移除切换服务快捷键" title="移除快捷键" hidden>
+                <span aria-hidden="true"></span>
+              </button>
+              <button type="button" class="shortcut-more" aria-label="手动选择组合键" title="手动选择组合键" aria-expanded="false" hidden>⋯</button>
+            </div>
           </div>
+          <p id="service-shortcut-error" class="settings-field-error" role="alert"></p>
         </div>
-        <p id="service-shortcut-error" class="settings-field-error" role="alert"></p>
-        <div class="shortcut-row" id="open-shortcut-row" hidden>
-          <label for="open-shortcut">显示／隐藏窗口</label>
-          <div class="shortcut-actions">
-            <button type="button" id="open-shortcut" aria-label="更改显示或隐藏窗口的快捷键">⌘ Space</button>
-            <button type="button" id="clear-open-shortcut" class="shortcut-remove" aria-label="移除显示或隐藏窗口的快捷键" title="移除快捷键" hidden>
-              <span aria-hidden="true"></span>
-            </button>
+        <div class="shortcut-setting" id="open-shortcut-row" hidden>
+          <div class="shortcut-row">
+            <label for="open-shortcut">显示／隐藏窗口</label>
+            <div class="shortcut-actions">
+              <button type="button" id="open-shortcut" aria-label="更改显示或隐藏窗口的快捷键">⌘ Space</button>
+              <button type="button" id="clear-open-shortcut" class="shortcut-remove" aria-label="移除显示或隐藏窗口的快捷键" title="移除快捷键" hidden>
+                <span aria-hidden="true"></span>
+              </button>
+              <button type="button" class="shortcut-more" aria-label="手动选择组合键" title="手动选择组合键" aria-expanded="false" hidden>⋯</button>
+            </div>
           </div>
+          <p id="open-shortcut-error" class="settings-field-error" role="alert"></p>
         </div>
-        <p id="open-shortcut-error" class="settings-field-error" role="alert"></p>
       </section>
       <section id="remember-provider-section" class="settings-section" hidden>
         <div class="shortcut-row">

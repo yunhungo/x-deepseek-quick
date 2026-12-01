@@ -433,7 +433,7 @@ pub fn set_service_shortcut(app: AppHandle, shortcut: String) -> Result<(), Stri
 
 fn update_service_shortcut(app: &AppHandle, shortcut: String) -> Result<(), String> {
     let sessions = app.state::<Sessions>();
-    open_shortcut::validate(&shortcut, &sessions.open_shortcut(), "显示／隐藏窗口")?;
+    open_shortcut::validate(&shortcut, &sessions.open_shortcut())?;
     if !shortcut.is_empty() {
         #[cfg(target_os = "macos")]
         crate::macos_shortcut::check_availability(&shortcut)?;

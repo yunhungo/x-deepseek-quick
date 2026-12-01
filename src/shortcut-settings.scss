@@ -1,5 +1,5 @@
 // @created 2026-12-01
-// @description 快捷键设置行与编辑对话框的布局和状态样式
+// @description 快捷键设置行与行内录入的布局和状态样式
 // @author yunhungo
 
 .shortcut-row .shortcut-actions {
@@ -66,75 +66,56 @@
 
     &:disabled { opacity: .5; cursor: default; }
   }
-}
 
-#shortcut-editor {
-  inline-size: min(400px, calc(100% - 24px));
-  max-block-size: calc(100dvh - 24px);
-  padding: clamp(14px, 4vw, 20px);
-  border: 1px solid var(--service-menu-rule);
-  border-radius: var(--service-r2);
-  background: var(--service-dialog);
-  color: var(--service-text);
-  box-shadow: var(--service-shadow);
-
-  &::backdrop { background: var(--service-scrim); }
-
-  fieldset {
-    display: grid;
-    gap: var(--service-space);
-    min-inline-size: 0;
-    margin: 0;
+  .shortcut-more {
+    flex: 0 0 32px;
     padding: 0;
-    border: 0;
-  }
+    color: var(--service-muted);
+    font-size: 17px;
 
-  h2 { margin: 0 0 var(--service-space); font-size: 16px; }
-
-  button:disabled { opacity: .55; cursor: default; }
-
-  :is(button, input, select):focus-visible {
-    outline: 2px solid var(--service-focus);
-    outline-offset: 2px;
+    &:hover,
+    &[aria-expanded='true'] { background: var(--service-hover); color: var(--service-text); }
+    &:disabled { opacity: .5; }
   }
 }
 
-.shortcut-capture,
-.shortcut-key-controls select {
-  min-block-size: 34px;
-  border: 1px solid var(--service-edge);
-  border-radius: var(--service-r1);
-  padding: 4px 8px;
-  background: var(--service-field);
-  color: var(--service-text);
-  font: inherit;
+.shortcut-setting[data-shortcut-mode='capture'] .shortcut-actions {
+  border-color: var(--service-focus);
+
+  button:first-child:focus-visible { outline-width: 1px; outline-offset: -1px; }
 }
 
-.shortcut-capture { cursor: text; }
+.shortcut-setting .settings-field-error {
+  padding-block: 2px;
+  text-align: end;
+}
 
-#shortcut-help { margin: 0; color: var(--service-muted); }
-
-.shortcut-key-controls {
+.shortcut-key-form fieldset {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--service-space);
-
-  label { display: flex; align-items: center; gap: 4px; }
-  input { margin: 0; accent-color: var(--service-focus); }
-}
-
-.shortcut-editor-actions {
-  display: flex;
   justify-content: flex-end;
-  gap: var(--service-space);
-  margin-block-start: var(--service-space);
-  padding-block-start: var(--service-space);
-  border-block-start: 1px solid var(--service-menu-rule);
+  gap: calc(var(--service-space) / 2);
 }
 
-.shortcut-save,
-.shortcut-save:hover {
-  background: var(--service-text);
-  color: var(--service-dialog);
+.shortcut-key-form {
+  margin-block: 4px 8px;
+
+  fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+
+  :is(button, select) {
+    min-block-size: 28px;
+    border: 1px solid var(--service-edge);
+    border-radius: var(--service-r1);
+    padding: 2px 7px;
+    background: var(--service-field);
+    color: var(--service-text);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  :is(button, select):focus-visible { outline: 2px solid var(--service-focus); outline-offset: 1px; }
+  button[aria-pressed] { min-inline-size: 30px; }
+  button[aria-pressed='true'] { border-color: var(--service-focus); color: var(--service-focus); }
+  button:disabled { opacity: .5; cursor: default; }
 }
