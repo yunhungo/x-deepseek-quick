@@ -58,36 +58,11 @@
   backdrop-filter: blur(24px);
 }
 .floating[data-picking='true'] { visibility: hidden; pointer-events: none; }
-.floating[hidden], .floating-toggle[hidden] { display: none; }
+.floating[hidden] { display: none; }
 .floating > iframe {
   position: relative;
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
-}
-.floating-toggle {
-  position: fixed;
-  inset-inline-end: 14px;
-  inset-block-end: 14px;
-  z-index: 2147483647;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid #8885;
-  background: light-dark(#fff, #272727);
-  color-scheme: light dark;
-  box-shadow: 0 2px 10px #0002;
-  cursor: pointer;
-  user-select: none;
-}
-.floating-toggle img { width: 23px; height: 23px; }
-.floating-toggle:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-
-@media (max-width: 500px) {
-  // Keep the toggle clear of the composer's send action in a full-width panel.
-  .floating-toggle[aria-expanded='true'] { inset-block-end: 50%; }
 }

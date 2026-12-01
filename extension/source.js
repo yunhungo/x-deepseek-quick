@@ -26,24 +26,11 @@
   frame.title = 'DSQuick';
   // Keep media queries independent of the last explicit panel theme.
   frame.style.setProperty('color-scheme', 'light dark', 'important');
-  const dock = document.createElement('button');
-  dock.type = 'button';
-  dock.className = 'floating-toggle';
-  const icon = document.createElement('img');
-  icon.src = chrome.runtime.getURL('icons/32.png');
-  icon.alt = '';
-  dock.append(icon);
-  dock.hidden = true;
-  let enabled = false;
   let pinned = false;
   let frameFocusTimer;
   function syncInteraction() {
     box.dataset.picking = String(selecting);
     box.inert = selecting || box.hidden;
-    dock.hidden = !enabled || selecting || box.style.visibility === 'hidden';
-    dock.title = box.hidden ? '展开 DSQuick' : '收起 DSQuick';
-    dock.setAttribute('aria-label', dock.title);
-    dock.setAttribute('aria-expanded', String(!box.hidden));
     // Chrome sends neither the outer pointer event nor a top-window blur when
     // focus moves straight between two cross-origin frames. Only watch while dismissible.
     const watchFrames = !pinned && !box.hidden && !selecting && box.style.visibility !== 'hidden';
@@ -57,17 +44,8 @@
       frameFocusTimer = undefined;
     }
   }
-  dock.onmousedown = (event) => { if (event.button === 0) event.preventDefault(); };
-  dock.onclick = () => {
-    box.hidden = !box.hidden;
-    syncInteraction();
-    if (!box.hidden) {
-      syncViewport();
-      frame.focus({ preventScroll: true });
-    } else dock.focus({ preventScroll: true });
-  };
   box.append(frame);
-  shadow.append(box, dock);
+  shadow.append(box);
   function insidePanel(event) {
     return (
       event.composedPath?.().includes(host) ||
@@ -438,7 +416,6 @@
     if (message.type === 'show-floating') {
       if (!frame.getAttribute('src'))
         frame.src = `${panelURL}?floating=1&source=${message.tabId}`;
-      enabled = true;
       box.hidden = Boolean(message.toggle && !box.hidden);
       if (selecting) cancelPick();
       syncInteraction();
@@ -448,7 +425,6 @@
       }
     }
     if (message.type === 'hide-floating') {
-      enabled = false;
       box.hidden = true;
       stop();
     }

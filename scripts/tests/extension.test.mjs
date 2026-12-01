@@ -359,6 +359,12 @@ function sourceContext(previousHosts = []) {
     getAttribute(key) {
       return this.attributes.get(key) || null;
     }
+    set src(value) {
+      this.setAttribute('src', value);
+    }
+    get src() {
+      return this.getAttribute('src');
+    }
   }
   const window = {
     addEventListener(type, handler) {
@@ -427,7 +433,6 @@ function sourceContext(previousHosts = []) {
     host,
     box,
     frame: box.children[0],
-    dock: host.shadow.children.find((item) => item.className === 'floating-toggle'),
     sent,
     setHovered(value) {
       hovered = value;
@@ -443,13 +448,12 @@ function sourceContext(previousHosts = []) {
     },
   };
 }
-test('element capture temporarily hides both panel and dock and restores the previous presentation', () => {
+test('element capture temporarily hides the panel and restores its previous presentation', () => {
   const source = sourceContext();
   source.message('show-floating');
   source.message('pick');
   assert.equal(source.box.dataset.picking, 'true');
   assert.equal(source.box.inert, true);
-  assert.equal(source.dock.hidden, true);
   source.setHovered({
     tagName: 'P', closest: () => null,
     getBoundingClientRect: () => ({ left: 32, top: 41, width: 170, height: 50 }),
@@ -479,13 +483,12 @@ test('page press collapses only unpinned chat and leaves the original page event
   assert.equal(source.box.hidden, false);
   clickPage();
   assert.equal(source.box.hidden, true);
-  assert.equal(source.dock.hidden, false);
-  source.dock.onclick();
+  source.message('show-floating', { toggle: true, tabId: 7 });
   source.message('floating-pin', { pinned: true });
   clickPage();
   assert.equal(source.box.hidden, false);
-  source.dock.onclick();
-  source.dock.onclick();
+  source.message('show-floating', { toggle: true, tabId: 7 });
+  source.message('show-floating', { toggle: true, tabId: 7 });
   clickPage();
   assert.equal(source.box.hidden, false);
   source.message('floating-pin', { pinned: false });
@@ -509,11 +512,9 @@ test('fresh injection removes only floating panels left by a previous extension 
   assert.equal(previous.removed, true);
   assert.equal(website.removed, false);
   source.message('show-floating');
-  source.dispatch('pointerdown', { clientX: 620, clientY: 180 });
-  assert.equal(source.dock.hidden, false);
+  assert.equal(source.box.hidden, false);
   source.message('hide-floating');
   assert.equal(source.box.hidden, true);
-  assert.equal(source.dock.hidden, true);
 });
 test('Escape removes selection interceptors and selection can start again', async () => {
   const { listeners, message } = sourceContext();
@@ -1238,25 +1239,18 @@ test('popup completion never reopens a side panel from the worker', async () => 
   }
 });
 
-test('the fixed dock and the shortcut toggle the same panel without unloading its chat', () => {
-  const { message, dispatch, box, frame, dock } = sourceContext();
+test('the shortcut toggles the same chat without adding a floating page button', () => {
+  const { message, host, box, frame } = sourceContext();
   message('show-floating', { tabId: 7 });
   const src = frame.src;
-  dock.onclick();
-  assert.equal(box.hidden, true);
-  assert.equal(dock.hidden, false);
-  assert.equal(dock.getAttribute('aria-expanded'), 'false');
-  dispatch('focusin', { target: {} });
-  assert.equal(box.hidden, true);
-  dock.onclick();
   assert.equal(box.hidden, false);
-  assert.equal(src, frame.src);
+  assert.equal(host.shadow.children.some((node) => node.className === 'floating-toggle'), false);
   message('show-floating', { toggle: true, tabId: 7 });
   assert.equal(box.hidden, true);
   message('show-floating', { toggle: true, tabId: 7 });
   assert.equal(box.hidden, false);
+  assert.equal(frame.src, src);
   message('hide-floating');
-  assert.equal(dock.hidden, true);
   assert.equal(box.hidden, true);
 });
 
