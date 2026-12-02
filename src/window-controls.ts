@@ -25,7 +25,6 @@ if (handle && controls && settings && pin && status) {
     handle.setAttribute('aria-expanded', String(expanded));
     controls.hidden = !expanded;
   };
-  const nativeHover = new URLSearchParams(location.search).has('native-hover');
 
   const expand = async (next: boolean) => {
     requested = next;
@@ -52,26 +51,17 @@ if (handle && controls && settings && pin && status) {
     pin.title = pinned ? '取消窗口置顶' : '置顶窗口';
   };
 
-  if (nativeHover) {
-    window.addEventListener('resize', () => {
-      if (syncing) return;
-      expanded = window.innerWidth > 20;
-      requested = expanded;
-      renderMenu();
-    });
-  } else {
-    document.documentElement.addEventListener('pointerenter', () => {
-      clearTimeout(closeTimer);
-      void expand(true);
-    });
-    document.documentElement.addEventListener('pointerleave', () => {
-      closeTimer = window.setTimeout(() => {
-        if (!controls.matches(':focus-within') || !document.activeElement?.matches(':focus-visible')) {
-          void expand(false);
-        }
-      }, 100);
-    });
-  }
+  document.documentElement.addEventListener('pointerenter', () => {
+    clearTimeout(closeTimer);
+    void expand(true);
+  });
+  document.documentElement.addEventListener('pointerleave', () => {
+    closeTimer = window.setTimeout(() => {
+      if (!controls.matches(':focus-within') || !document.activeElement?.matches(':focus-visible')) {
+        void expand(false);
+      }
+    }, 100);
+  });
   window.addEventListener('blur', () => {
     clearTimeout(closeTimer);
     void expand(false);

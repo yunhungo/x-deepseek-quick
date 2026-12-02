@@ -340,6 +340,7 @@ fn hide_instead_of_close(window: &WebviewWindow) {
 
 fn hide_main(main: &WebviewWindow) -> tauri::Result<()> {
     main.hide()?;
+    #[cfg(not(target_os = "macos"))]
     window_controls::sync_visibility(main);
     Ok(())
 }
@@ -352,6 +353,7 @@ fn reveal(app: &AppHandle) {
     };
     let _ = window.show();
     let _ = window.unminimize();
+    #[cfg(not(target_os = "macos"))]
     window_controls::sync_visibility(&window);
     let _ = window.set_focus();
 }

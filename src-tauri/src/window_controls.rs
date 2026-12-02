@@ -2,48 +2,51 @@
 // @description 将贴边菜单附在聊天窗口上并管理原生置顶状态
 // @author yunhungo
 
-use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent, window::Color,
-};
+use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
 
-use crate::{MAIN_LABEL, open_shortcut::update_on_main_thread, providers::Sessions, service_menu};
+#[cfg(not(target_os = "macos"))]
+use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder, WindowEvent, window::Color};
+
+#[cfg(not(target_os = "macos"))]
+use crate::service_menu;
+use crate::{MAIN_LABEL, open_shortcut::update_on_main_thread, providers::Sessions};
 
 #[cfg(target_os = "macos")]
-mod macos_hover;
+mod macos_rail;
 
 pub const LABEL: &str = "window-controls";
 const HANDLE_SIZE: LogicalSize<f64> = LogicalSize::new(10.0, 48.0);
 const MENU_SIZE: LogicalSize<f64> = LogicalSize::new(38.0, 78.0);
 
+#[cfg(target_os = "macos")]
+pub fn install(app: &AppHandle, main: &WebviewWindow) -> tauri::Result<()> {
+    macos_rail::install(app, main)
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn install(app: &AppHandle, main: &WebviewWindow) -> tauri::Result<()> {
     let handle = app.clone();
-    let page = if cfg!(target_os = "macos") {
-        "window-controls.html?native-hover"
-    } else {
-        "window-controls.html"
-    };
-    let controls = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(page.into()))
-        .parent(main)?
-        .title("DSQuick 窗口控制")
-        .inner_size(HANDLE_SIZE.width, HANDLE_SIZE.height)
-        .decorations(false)
-        .resizable(false)
-        .transparent(true)
-        .background_color(Color(0, 0, 0, 0))
-        .shadow(false)
-        .focused(false)
-        .accept_first_mouse(true)
-        .skip_taskbar(true)
-        .visible(false)
-        .on_navigation(move |url| {
-            service_menu::local_navigation(&handle, url) && url.path() == "/window-controls.html"
-        })
-        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-        .build()?;
+    let controls =
+        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("window-controls.html".into()))
+            .parent(main)?
+            .title("DSQuick 窗口控制")
+            .inner_size(HANDLE_SIZE.width, HANDLE_SIZE.height)
+            .decorations(false)
+            .resizable(false)
+            .transparent(true)
+            .background_color(Color(0, 0, 0, 0))
+            .shadow(false)
+            .focused(false)
+            .accept_first_mouse(true)
+            .skip_taskbar(true)
+            .visible(false)
+            .on_navigation(move |url| {
+                service_menu::local_navigation(&handle, url)
+                    && url.path() == "/window-controls.html"
+            })
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .build()?;
     place(main, &controls, false)?;
-    #[cfg(target_os = "macos")]
-    macos_hover::install(&controls)?;
 
     let owner = main.clone();
     main.on_window_event(move |event| match event {
@@ -80,6 +83,7 @@ fn place(main: &WebviewWindow, controls: &WebviewWindow, expanded: bool) -> taur
     Ok(())
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn sync_visibility(main: &WebviewWindow) {
     let Some(controls) = main.app_handle().get_webview_window(LABEL) else {
         return;
@@ -126,6 +130,9 @@ pub fn toggle(app: &AppHandle) -> Result<bool, String> {
         let _ = main.set_always_on_top(!pinned);
         return Err(error);
     }
+    #[cfg(target_os = "macos")]
+    macos_rail::set_pin(&main, pinned);
+    #[cfg(not(target_os = "macos"))]
     let _ = app.emit_to(
         tauri::EventTarget::webview_window(LABEL),
         "window-pin-changed",
