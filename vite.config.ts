@@ -36,7 +36,7 @@ export default defineConfig(() => ({
     },
   }],
   build: {
-    rolldownOptions: { input: { settings: 'index.html', workspace: 'workspace.html' } },
+    rolldownOptions: { input: { settings: 'index.html', workspace: 'workspace.html', windowControls: 'window-controls.html' } },
   },
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

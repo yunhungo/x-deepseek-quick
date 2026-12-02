@@ -56,9 +56,9 @@ async function init() {
     document.querySelector('.settings-titlebar-drag')?.removeAttribute('hidden');
   }
   document.body.insertAdjacentHTML('beforeend', chatDialog);
-  type Preferences = [string, string, string, boolean, string[]];
-  const [, shortcut, launch, registered] = await invoke<Preferences>('get_service_preferences');
-  mountShortcutSettings({ shortcut, launch, registered, isMac });
+  type Preferences = [string, string, string, boolean, string[], string, boolean];
+  const [, shortcut, launch, registered, , pin, pinRegistered] = await invoke<Preferences>('get_service_preferences');
+  mountShortcutSettings({ shortcut, launch, registered, pin, pinRegistered, isMac });
 
   const editChat = mountWorkspaceSettings(document, refresh, mountSettingsSelect);
   async function refresh() {

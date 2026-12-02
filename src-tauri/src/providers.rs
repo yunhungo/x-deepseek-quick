@@ -208,6 +208,8 @@ struct Preferences {
     provider_order: Vec<String>,
     shortcut: String,
     open_shortcut: String,
+    pin_shortcut: String,
+    always_on_top: bool,
     routes: BTreeMap<String, String>,
 }
 
@@ -219,6 +221,8 @@ impl Default for Preferences {
             provider_order: Vec::new(),
             shortcut: DEFAULT_SHORTCUT.into(),
             open_shortcut: DEFAULT_OPEN_SHORTCUT.into(),
+            pin_shortcut: String::new(),
+            always_on_top: false,
             routes: BTreeMap::new(),
         }
     }
@@ -251,6 +255,9 @@ impl Sessions {
         }
         if !preferences.open_shortcut.is_empty() && !shortcut_valid(&preferences.open_shortcut) {
             preferences.open_shortcut = DEFAULT_OPEN_SHORTCUT.into();
+        }
+        if !preferences.pin_shortcut.is_empty() && !shortcut_valid(&preferences.pin_shortcut) {
+            preferences.pin_shortcut.clear();
         }
         Ok(Self {
             file,
@@ -341,6 +348,29 @@ impl Sessions {
             .expect("preferences lock")
             .open_shortcut
             .clone()
+    }
+
+    pub fn pin_shortcut(&self) -> String {
+        self.preferences
+            .lock()
+            .expect("preferences lock")
+            .pin_shortcut
+            .clone()
+    }
+
+    pub fn set_pin_shortcut(&self, shortcut: String) -> Result<(), String> {
+        self.update(|preferences| preferences.pin_shortcut = shortcut)
+    }
+
+    pub fn always_on_top(&self) -> bool {
+        self.preferences
+            .lock()
+            .expect("preferences lock")
+            .always_on_top
+    }
+
+    pub fn set_always_on_top(&self, pinned: bool) -> Result<(), String> {
+        self.update(|preferences| preferences.always_on_top = pinned)
     }
 
     pub fn set_open_shortcut(&self, shortcut: String) -> Result<(), String> {

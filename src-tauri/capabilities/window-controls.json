@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "window-controls",
+  "windows": ["window-controls"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-open-window-settings",
+    "allow-window-pin-state",
+    "allow-toggle-window-pin",
+    "allow-set-window-controls-expanded"
+  ]
+}

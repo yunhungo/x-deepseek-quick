@@ -16,7 +16,7 @@ use crate::{
     providers::{self, ApiChat, PROVIDERS, Sessions},
 };
 
-const SETTINGS: &str = "settings";
+pub(crate) const SETTINGS: &str = "settings";
 pub(crate) const PICKER: &str = "service-picker";
 const CYCLE: &str = "cycle-service";
 const RELOAD: &str = "reload-service";
@@ -230,6 +230,13 @@ fn local_window(app: &AppHandle, picker: bool) -> tauri::Result<WebviewWindow> {
                 let _ = handle.hide();
             }
         });
+    } else {
+        let handle = window.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Focused(false)) {
+                let _ = handle.set_always_on_top(false);
+            }
+        });
     }
     Ok(window)
 }
@@ -342,8 +349,8 @@ pub fn highlight_provider(app: AppHandle, id: String) {
 pub fn on_menu(app: &AppHandle, event: MenuEvent) {
     let result = match event.id().as_ref() {
         CYCLE => cycle(app).map_err(|err| err.to_string()),
-        SETTINGS => local_window(app, false)
-            .and_then(|window| window.show().and_then(|_| window.set_focus()))
+        SETTINGS => show_settings(app)
+            .map(|_| ())
             .map_err(|err| err.to_string()),
         RELOAD => app
             .get_webview_window(MAIN_LABEL)
@@ -370,17 +377,39 @@ pub fn on_menu(app: &AppHandle, event: MenuEvent) {
     }
 }
 
+pub(crate) fn show_settings(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let window = local_window(app, false)?;
+    window.set_always_on_top(app.state::<Sessions>().always_on_top())?;
+    window.show()?;
+    window.unminimize()?;
+    window.set_focus()?;
+    Ok(window)
+}
+
 #[tauri::command]
-pub fn get_service_preferences(app: AppHandle) -> (String, String, String, bool, Vec<String>) {
+pub async fn open_window_settings(app: AppHandle) -> Result<(), String> {
+    show_settings(&app)
+        .map(|_| ())
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub fn get_service_preferences(
+    app: AppHandle,
+) -> (String, String, String, bool, Vec<String>, String, bool) {
     let sessions = app.state::<Sessions>();
     let launch = sessions.open_shortcut();
     let registered = open_shortcut::is_registered(&app, &launch);
+    let pin = sessions.pin_shortcut();
+    let pin_registered = open_shortcut::is_registered(&app, &pin);
     (
         sessions.default_provider(),
         sessions.shortcut(),
         launch,
         registered,
         sessions.order(),
+        pin,
+        pin_registered,
     )
 }
 
@@ -428,10 +457,7 @@ pub async fn edit_active_chat(app: AppHandle) -> Result<(), String> {
         .0
         .lock()
         .expect("requested chat") = Some(active);
-    let settings = local_window(&app, false).map_err(|error| error.to_string())?;
-    settings
-        .show()
-        .and_then(|_| settings.set_focus())
+    show_settings(&app)
         .and_then(|_| app.emit_to(SETTINGS, "edit-active-chat", ()))
         .map_err(|error| error.to_string())
 }
@@ -443,7 +469,10 @@ pub fn set_service_shortcut(app: AppHandle, shortcut: String) -> Result<(), Stri
 
 fn update_service_shortcut(app: &AppHandle, shortcut: String) -> Result<(), String> {
     let sessions = app.state::<Sessions>();
-    open_shortcut::validate(&shortcut, &sessions.open_shortcut())?;
+    open_shortcut::validate(
+        &shortcut,
+        &[&sessions.open_shortcut(), &sessions.pin_shortcut()],
+    )?;
     if !shortcut.is_empty() {
         #[cfg(target_os = "macos")]
         crate::macos_shortcut::check_availability(&shortcut)?;

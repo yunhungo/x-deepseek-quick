@@ -7,10 +7,10 @@ import { invoke } from '@tauri-apps/api/core';
 import entryMarkup from './shortcut-settings.html?raw';
 import './shortcut-settings.scss';
 
-type InitialShortcuts = { shortcut: string; launch: string; registered: boolean; isMac: boolean };
+type InitialShortcuts = { shortcut: string; launch: string; registered: boolean; pin: string; pinRegistered: boolean; isMac: boolean };
 type ActiveEntry = { container: HTMLElement; close: () => void };
 
-export function mountShortcutSettings({ shortcut, launch, registered, isMac }: InitialShortcuts) {
+export function mountShortcutSettings({ shortcut, launch, registered, pin, pinRegistered, isMac }: InitialShortcuts) {
   const names: Record<string, string> = isMac
     ? { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Super: '⌘' }
     : { Super: 'Win' };
@@ -21,6 +21,7 @@ export function mountShortcutSettings({ shortcut, launch, registered, isMac }: I
   const rows = [
     { id: 'service-shortcut', label: '切换服务', value: shortcut, command: 'set_service_shortcut', registered: true },
     { id: 'open-shortcut', label: '显示／隐藏窗口', value: launch, command: 'set_open_shortcut', registered },
+    { id: 'pin-shortcut', label: '窗口置顶', value: pin, command: 'set_pin_shortcut', registered: pinRegistered },
   ];
   let active: ActiveEntry | undefined;
 
@@ -35,6 +36,7 @@ export function mountShortcutSettings({ shortcut, launch, registered, isMac }: I
     const manual = container?.querySelector<HTMLButtonElement>('.shortcut-more');
     const issue = container?.querySelector<HTMLElement>('[role="alert"]');
     if (!trigger || !container || !clear || !manual || !issue) continue;
+    container.hidden = false;
 
     container.insertAdjacentHTML('beforeend', entryMarkup);
     const form = container.querySelector('form');
@@ -183,5 +185,4 @@ export function mountShortcutSettings({ shortcut, launch, registered, isMac }: I
     issue.textContent = unavailable;
     render();
   }
-  document.querySelector('#open-shortcut-row')?.removeAttribute('hidden');
 }

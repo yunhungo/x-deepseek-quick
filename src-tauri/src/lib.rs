@@ -12,6 +12,7 @@ mod desktop_links;
 mod open_shortcut;
 mod providers;
 mod service_menu;
+mod window_controls;
 
 #[cfg(target_os = "linux")]
 mod linux_glass;
@@ -78,7 +79,7 @@ pub fn run() {
             }))
             .plugin(
                 tauri_plugin_window_state::Builder::default()
-                    .with_denylist(&[service_menu::PICKER])
+                    .with_denylist(&[service_menu::PICKER, window_controls::LABEL])
                     .with_state_flags(
                         StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED,
                     )
@@ -97,6 +98,11 @@ pub fn run() {
             service_menu::set_provider_order,
             service_menu::set_service_shortcut,
             open_shortcut::set_open_shortcut,
+            open_shortcut::set_pin_shortcut,
+            service_menu::open_window_settings,
+            window_controls::window_pin_state,
+            window_controls::toggle_window_pin,
+            window_controls::set_window_controls_expanded,
             service_menu::open_provider,
             service_menu::current_service,
             service_menu::highlight_provider,
@@ -164,6 +170,7 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
         .ok_or("tauri.conf.json is missing the main window")?;
 
     let sessions = app.state::<providers::Sessions>();
+    window_cfg.always_on_top = sessions.always_on_top();
     window_cfg.url = tauri::WebviewUrl::External(sessions.destination(app, &sessions.active())?);
     let navigation_app = app.clone();
 
@@ -253,7 +260,9 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
             "off"
         }
     );
-    let _ = window;
+    if let Err(error) = window_controls::install(app, &window) {
+        eprintln!("DSQuick: 无法显示贴边菜单 ({error})");
+    }
     Ok(())
 }
 
@@ -322,11 +331,17 @@ fn hide_instead_of_close(window: &WebviewWindow) {
                 remember_main(&app);
                 api.prevent_close();
                 if let Some(main) = app.get_webview_window(MAIN_LABEL) {
-                    let _ = main.hide();
+                    let _ = hide_main(&main);
                 }
             }
         }
     });
+}
+
+fn hide_main(main: &WebviewWindow) -> tauri::Result<()> {
+    main.hide()?;
+    window_controls::sync_visibility(main);
+    Ok(())
 }
 
 fn reveal(app: &AppHandle) {
@@ -337,6 +352,7 @@ fn reveal(app: &AppHandle) {
     };
     let _ = window.show();
     let _ = window.unminimize();
+    window_controls::sync_visibility(&window);
     let _ = window.set_focus();
 }
 

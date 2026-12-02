@@ -1,0 +1,110 @@
+/**
+ * @created 2026-12-02
+ * @description 设置贴边柄及竖排窗口工具的尺寸和明暗主题
+ * @author yunhungo
+ */
+:root {
+  color-scheme: light dark;
+  --handle: rgb(20 20 20 / 24%);
+  --surface: rgb(250 250 250 / 92%);
+  --border: rgb(20 20 20 / 12%);
+  --ink: #454548;
+  --hover: #e6e6e9;
+  --accent: #244ccc;
+  --accent-surface: #e6edff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --handle: rgb(255 255 255 / 30%);
+    --surface: rgb(36 36 36 / 94%);
+    --border: rgb(255 255 255 / 19%);
+    --ink: #ececee;
+    --hover: #4b4b4d;
+    --accent: #b3c6ff;
+    --accent-surface: #354570;
+  }
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  user-select: none;
+}
+
+button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+#handle {
+  position: fixed;
+  inset: 0;
+  border-radius: 5px;
+}
+
+#handle::after {
+  content: '';
+  position: absolute;
+  inset: 5px 2px 5px auto;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--handle);
+}
+
+#controls {
+  box-sizing: border-box;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  margin-right: 1px;
+  padding: 4px 2px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#controls button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 7px;
+}
+
+#controls button:hover {
+  background: var(--hover);
+}
+
+#controls button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-surface);
+}
+
+svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
