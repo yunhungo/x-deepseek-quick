@@ -24,6 +24,7 @@ const uploadSource = await readFile(
   new URL('../../extension/upload.js', import.meta.url),
   'utf8',
 );
+const panelSource = await readFile(new URL('../../extension/panel.js', import.meta.url), 'utf8');
 function worker(selectedText = '', pagePayload) {
   const handlers = {},
     calls = [];
@@ -288,6 +289,56 @@ test('attachment retries dispatch once and preserve UUID file contents', async (
   assert.equal(context.input.files[0].name, 'uuid.txt');
   assert.equal(await context.input.files[0].text(), '# public example');
   assert.equal(context.replies.at(-1).ok, true);
+});
+
+test('queued capture starts its attachment timeout only after both website and login are ready', () => {
+  const timers = new Map();
+  const sent = [];
+  const notices = [];
+  let busy = true;
+  let timerId = 0;
+  const origin = 'https://chat.deepseek.com';
+  const chat = {
+    hasAttribute: () => busy,
+    contentWindow: { postMessage: (message, target) => sent.push({ message, target }) },
+  };
+  const webChat = { ready: false, pending: { id: attachment.id, files: attachment.files }, frame: chat, origin };
+  const context = vm.createContext({
+    chat,
+    webChat,
+    service: 'deepseek',
+    webChats: new Map([['deepseek', webChat]]),
+    updateChatStatus() {},
+    notify: (message) => notices.push(message),
+    setTimeout: (callback) => {
+      timers.set(++timerId, callback);
+      return timerId;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  const start = panelSource.indexOf('function deliver(webChat)');
+  const delivery = panelSource.slice(start, panelSource.indexOf("window.addEventListener('message'", start));
+  vm.runInContext(`${delivery}; deliver(webChat)`, context);
+  assert.equal(timers.size, 0);
+  assert.equal(sent.length, 0);
+
+  webChat.ready = true;
+  vm.runInContext('sendPending(webChat)', context);
+  assert.equal(timers.size, 0);
+  busy = false;
+  vm.runInContext('sendPending(webChat); sendPending(webChat)', context);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].target, origin);
+  assert.equal(sent[0].message.id, attachment.id);
+  assert.equal(timers.size, 1);
+
+  timers.get(webChat.pending.timeout)();
+  assert.equal(notices.length, 1);
+  vm.runInContext('sendPending(webChat)', context);
+  assert.equal(sent.length, 1);
+  vm.runInContext('deliver(webChat)', context);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].message.id, sent[0].message.id);
 });
 
 test('Doubao attachments target the official chat uploader and ignore unrelated messages', async () => {
@@ -560,7 +611,7 @@ const bootstrapScript = await readFile(
   new URL('../../extension/bootstrap.js', import.meta.url),
   'utf8',
 );
-test('glass activation works without Referrer and requires the extension parent handshake', () => {
+test('bootstrap announces readiness before load and only accepts configuration from the extension parent', () => {
   const handlers = {},
     notices = [],
     styles = new Map();
@@ -574,6 +625,7 @@ test('glass activation works without Referrer and requires the extension parent 
   const context = vm.createContext({
     window,
     parent,
+    location: { href: 'https://chat.deepseek.com/' },
     getComputedStyle: () => ({ colorScheme: 'normal' }),
     matchMedia: () => ({ matches: false }),
     chrome: {
@@ -598,6 +650,7 @@ test('glass activation works without Referrer and requires the extension parent 
     },
   });
   vm.runInContext(bootstrapScript, context);
+  assert.equal(notices[0].type, 'dsquick-bootstrap-ready');
   let installs = 0;
   context.__DSQUICK_REGISTER_ADAPTER__({ install: () => installs++ });
   const message = { type: 'dsquick-configure' };
@@ -624,6 +677,7 @@ test('glass activation works without Referrer and requires the extension parent 
     data: message,
   });
   assert.equal(installs, 1);
+  assert.equal(notices.filter(({ type }) => type === 'dsquick-auth-ready').length, 1);
   assert.equal(context.__DEEPSEEK_GLASS__.enabled, true);
   assert.equal(context.__DEEPSEEK_GLASS__.imeConfirmation, false);
   assert.equal(styles.get('--dsq-backdrop-tint'), 'rgba(255,255,255,.32)');
@@ -805,20 +859,25 @@ async function runAuthClient({
   value = null,
   revision = null,
   draft = false,
+  embedded = false,
+  shared = true,
+  destination,
 } = {}) {
   const local = new Map(value === null ? [] : [['userToken', value]]);
   const session = new Map(
     revision ? [['__dsquick_auth_seed_revision', revision]] : [],
   );
   const calls = [];
+  const redirects = [];
   let reloads = 0;
+  let ready = 0;
   const window = { addEventListener() {} };
-  window.top = window;
+  window.top = embedded ? {} : window;
   const storage = (data) => ({
     getItem: (key) => data.get(key) ?? null,
     setItem: (key, next) => data.set(key, next),
   });
-  vm.runInNewContext(authClientSource, {
+  const context = {
     window,
     __DSQUICK_AUTH_CONTRACT__: authContract,
     document: {
@@ -826,7 +885,14 @@ async function runAuthClient({
       querySelectorAll: () =>
         draft ? [{ value: 'unsent fixture draft' }] : [],
     },
-    location: { pathname: draft ? '/' : '/sign_in', reload: () => reloads++ },
+    URL,
+    location: {
+      href: 'https://chat.deepseek.com/sign_in',
+      origin: 'https://chat.deepseek.com',
+      pathname: draft ? '/' : '/sign_in',
+      reload: () => reloads++,
+      replace: (url) => redirects.push(url),
+    },
     localStorage: storage(local),
     sessionStorage: storage(session),
     MutationObserver: class {
@@ -847,7 +913,7 @@ async function runAuthClient({
                 status:
                   authContract.classifyAuthValue(value) === 'valid'
                     ? 'conflict'
-                    : 'seed',
+                    : shared ? 'seed' : 'empty',
                 key: 'userToken',
                 value: 'fixture-shared-token',
                 revision: 'fixture-revision',
@@ -856,12 +922,14 @@ async function runAuthClient({
         },
       },
     },
-  });
+  };
+  vm.runInNewContext(authClientSource, context);
+  if (embedded) context.__DSQUICK_AUTH__.activate(() => ready++, destination);
   await new Promise((resolve) => setImmediate(resolve));
-  return { local, session, calls, reloads };
+  return { local, session, calls, reloads, ready, redirects };
 }
 test('missing login is seeded once and only the website frame reloads', async () => {
-  const context = await runAuthClient();
+  const context = await runAuthClient({ embedded: true });
   assert.equal(context.local.get('userToken'), 'fixture-shared-token');
   assert.equal(context.local.size, 1);
   assert.equal(
@@ -869,6 +937,23 @@ test('missing login is seeded once and only the website frame reloads', async ()
     'fixture-revision',
   );
   assert.equal(context.reloads, 1);
+  assert.equal(context.ready, 0);
+});
+test('an embedded page is shown when no shared login is available or accepted', async () => {
+  for (const options of [{ shared: false }, { revision: 'fixture-revision' }]) {
+    const context = await runAuthClient({ ...options, embedded: true });
+    assert.equal(context.reloads, 0);
+    assert.equal(context.ready, 1);
+  }
+});
+test('retrying an initial sign-in returns to the requested conversation on the same origin', async () => {
+  const destination = 'https://chat.deepseek.com/a/chat/s/example';
+  const sameOrigin = await runAuthClient({ embedded: true, destination });
+  assert.deepEqual(sameOrigin.redirects, [destination]);
+  assert.equal(sameOrigin.ready, 0);
+  const foreign = await runAuthClient({ embedded: true, destination: 'https://example.com/' });
+  assert.deepEqual(foreign.redirects, []);
+  assert.equal(foreign.reloads, 1);
 });
 test('invalid login cannot cause repeated seed reloads and nonempty drafts stay intact', async () => {
   const rejected = await runAuthClient({ revision: 'fixture-revision' });
@@ -933,6 +1018,7 @@ test('dark website styling does not force a dark canvas, and auth failure cannot
   const parent = { postMessage: (value) => posts.push(value) };
   const context = vm.createContext({
     parent,
+    location: { href: 'https://chat.deepseek.com/' },
     window: {
       top: {},
       addEventListener: (type, fn) => {
@@ -1291,7 +1377,7 @@ test('clicking a page control exits element capture and keeps the original click
 
 test('embedded website switches both ways only for trusted panel theme messages', () => {
   const handlers = {};
-  const parent = {};
+  const parent = { postMessage() {} };
   function element() {
     const tokens = new Set();
     const styles = new Map();
@@ -1312,6 +1398,7 @@ test('embedded website switches both ways only for trusted panel theme messages'
   const body = element();
   const context = vm.createContext({
     parent,
+    location: { href: 'https://chat.deepseek.com/' },
     window: {
       top: {},
       addEventListener: (type, fn) => {

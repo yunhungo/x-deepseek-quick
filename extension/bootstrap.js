@@ -10,6 +10,9 @@
   let authorized = false;
   let installed = false;
   let scheme;
+  function authReady() {
+    parent.postMessage({ type: 'dsquick-auth-ready', href: location.href }, origin);
+  }
   function syncTheme() {
     if (!scheme) return;
     const root = document.documentElement;
@@ -65,12 +68,6 @@
     };
     adapter.install(globalThis);
     globalThis.__DSQUICK_PLUGIN_NOTICE__?.activate();
-    // Login reuse must never prevent the independently installed visual adapter.
-    try {
-      globalThis.__DSQUICK_AUTH__?.activate();
-    } catch {
-      /* Reported separately by the login client. */
-    }
     const root = document.documentElement;
     function tint() {
       syncTheme();
@@ -110,11 +107,21 @@
       event.data?.type !== 'dsquick-configure'
     )
       return;
-    authorized = true;
+    if (!authorized) {
+      authorized = true;
+      try {
+        const auth = globalThis.__DSQUICK_AUTH__;
+        if (auth) auth.activate(authReady, event.data.destination);
+        else authReady();
+      } catch {
+        authReady();
+      }
+    }
     if (['light', 'dark'].includes(event.data.scheme)) {
       scheme = event.data.scheme;
       syncTheme();
     }
     install();
   });
+  parent.postMessage({ type: 'dsquick-bootstrap-ready' }, origin);
 })();

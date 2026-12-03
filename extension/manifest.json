@@ -64,13 +64,13 @@
         "auth-client.js",
         "plugin-notice.js",
         "bootstrap.js",
-        "glass.js",
-        "upload.js"
+        "glass.js"
       ],
+      "run_at": "document_end",
       "all_frames": true
     },
     {
-      "matches": ["https://www.doubao.com/chat/*"],
+      "matches": ["https://chat.deepseek.com/*", "https://www.doubao.com/chat/*"],
       "js": ["upload.js"],
       "all_frames": true
     }

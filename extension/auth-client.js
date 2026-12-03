@@ -13,6 +13,8 @@
   let lastValue;
   let revision;
   let status = 'inactive';
+  let onReady;
+  let initialDestination;
   function read() {
     try {
       return localStorage.getItem(key);
@@ -25,6 +27,12 @@
     chrome.runtime
       .sendMessage({ type: 'auth-client-status', status })
       .catch(() => {});
+    if (next !== 'seeded' && onReady) {
+      const ready = onReady;
+      onReady = undefined;
+      initialDestination = undefined;
+      ready();
+    }
   }
   async function sync() {
     if (!active || running) return;
@@ -48,6 +56,7 @@
         value: current,
         revision,
       });
+      if (!active) return;
       if (!result?.ok) {
         report('unavailable');
         return;
@@ -72,6 +81,10 @@
         report('no-shared-login');
         return;
       }
+      if (classifyAuthValue(read()) !== 'empty') {
+        schedule();
+        return;
+      }
       // Do not modify an editor or reload a chat that already has content.
       const loginPage = /^\/(sign_in|login)(\/|$)/.test(location.pathname);
       const hasDraft = [
@@ -93,7 +106,11 @@
       lastValue = result.value;
       revision = result.revision;
       report('seeded');
-      location.reload();
+      if (loginPage && initialDestination && initialDestination !== location.href) {
+        location.replace(initialDestination);
+      } else {
+        location.reload();
+      }
     } catch {
       report('storage-unavailable');
     } finally {
@@ -104,9 +121,18 @@
     clearTimeout(timer);
     timer = setTimeout(sync, 300);
   }
-  function activate() {
+  function activate(ready, destination) {
     if (active) return;
     active = true;
+    onReady = ready;
+    if (typeof destination === 'string') {
+      try {
+        const url = new URL(destination);
+        if (url.origin === location.origin) initialDestination = url.href;
+      } catch {
+        // The frame can still reload its current URL.
+      }
+    }
     sync();
     const observer = new MutationObserver(schedule);
     observer.observe(document.documentElement, {

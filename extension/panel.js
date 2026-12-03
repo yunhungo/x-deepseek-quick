@@ -20,12 +20,14 @@ const floating = new URLSearchParams(location.search).has('floating');
 document.documentElement.dataset.mode = floating ? 'floating' : 'fixed';
 let selecting = false;
 const chat = document.querySelector('#chat');
+const chatStatus = document.querySelector('#chat-status span');
 let theme = 'system';
 function configureGlass() {
   if (!chat.getAttribute('src')) return;
   chat.contentWindow.postMessage(
     {
       type: 'dsquick-configure',
+      destination: chat.src,
       scheme: resolveScheme(
         theme,
         matchMedia('(prefers-color-scheme: dark)').matches,
@@ -37,6 +39,7 @@ function configureGlass() {
 chat.addEventListener('load', configureGlass);
 let timer;
 let requesting = null;
+let authTimer;
 const sourceTab = Number(new URLSearchParams(location.search).get('source'));
 function notify(text) {
   const notice = document.querySelector('#notice');
@@ -202,10 +205,26 @@ function renderService() {
 
 async function loadDeepSeek() {
   if (loaded) return;
-  await request('prepare');
-  const saved = await chrome.storage.session.get(routeKey);
+  const [, saved] = await Promise.all([request('prepare'), chrome.storage.session.get(routeKey)]);
+  if (loaded) return;
+  authTimer = setTimeout(() => {
+    chat.dataset.slow = '';
+    updateChatStatus();
+  }, 8000);
   chat.src = restorableUrl(deepseek, saved[routeKey]) ?? deepseek.home;
   loaded = true;
+}
+
+function updateChatStatus() {
+  const loading = chat.hasAttribute('data-slow') ? 'DeepSeek 加载较慢，请稍候' : '正在加载 DeepSeek…';
+  chatStatus.textContent = webChats.get(deepseek.id).pending ? `网页已抓取，${loading}` : loading;
+}
+
+function revealDeepSeek() {
+  clearTimeout(authTimer);
+  delete chat.dataset.slow;
+  chat.removeAttribute('aria-busy');
+  sendPending(webChats.get(deepseek.id));
 }
 
 async function openWorkspace(configure = false) {
@@ -436,7 +455,8 @@ function deliver(webChat) {
   webChat.pending.failed = false;
   sendPending(webChat);
   if (webChat.pending.sent || webChat !== webChats.get(service)) return;
-  notify('网页已抓取，正在等待官网聊天加载');
+  if (webChat.frame === chat && chat.hasAttribute('aria-busy')) updateChatStatus();
+  else notify('网页已抓取，正在等待官网聊天加载');
 }
 function attachmentFailed(webChat, message) {
   const item = webChat.pending;
@@ -447,7 +467,7 @@ function attachmentFailed(webChat, message) {
 }
 function sendPending(webChat) {
   const item = webChat.pending;
-  if (!item || item.sent || item.failed || !webChat.ready) return;
+  if (!item || item.sent || item.failed || !webChat.ready || webChat.frame.hasAttribute('aria-busy')) return;
   item.sent = true;
   item.timeout = setTimeout(() => {
     attachmentFailed(webChat, '官网尚未确认附件，请点击采集按钮重试');
@@ -464,7 +484,12 @@ window.addEventListener('message', (event) => {
   const { type, href, scheme, id, ok, error } = event.data ?? {};
   if (type === 'dsquick-escape' && webChat === webChats.get(service)) cancelSelection();
   if (webChat.frame === chat) {
-    if (['dsquick-ready', 'dsquick-location'].includes(type)) {
+    if (type === 'dsquick-bootstrap-ready') {
+      webChat.ready = false;
+      configureGlass();
+    }
+    if (type === 'dsquick-auth-ready') revealDeepSeek();
+    if (!chat.hasAttribute('aria-busy') && ['dsquick-auth-ready', 'dsquick-ready', 'dsquick-location'].includes(type)) {
       const route = restorableUrl(deepseek, href);
       if (route) chrome.storage.session.set({ [routeKey]: route }).catch(() => {});
     }
@@ -566,10 +591,11 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 });
 window.addEventListener('pagehide', () => {
   clearTimeout(timer);
+  clearTimeout(authTimer);
   for (const webChat of webChats.values()) clearTimeout(webChat.pending?.timeout);
 });
 
-if (service === deepseek.id) await act(loadDeepSeek);
+if (service === deepseek.id) void act(loadDeepSeek);
 
 const captureKey = `capture:${sourceTab}`;
 async function consumeCapture(task) {

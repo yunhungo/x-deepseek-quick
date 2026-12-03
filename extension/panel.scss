@@ -84,6 +84,7 @@ button:focus-visible {
 main {
   flex: 1;
   min-height: 0;
+  position: relative;
   background: var(--surface);
 }
 iframe {
@@ -168,6 +169,33 @@ html[data-mode='floating']:has(main > iframe[data-chat-profile]:not([hidden])) {
 }
 iframe[hidden] {
   display: none;
+}
+#chat[aria-busy='true']:not([data-slow]) {
+  visibility: hidden;
+}
+#chat-status {
+  display: none;
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: var(--space);
+  place-items: center;
+  text-align: center;
+  pointer-events: none;
+}
+#chat[aria-busy='true']:not([hidden]) + #chat-status {
+  display: grid;
+}
+#chat-status span {
+  padding: var(--space) calc(2 * var(--space));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: Canvas;
+  color: CanvasText;
+}
+#chat[data-slow] + #chat-status {
+  inset: var(--space) var(--space) auto;
+  padding: 0;
 }
 @media (max-width: 340px) {
   #toolbar .service-trigger .service-meta { display: none; }
