@@ -13,6 +13,7 @@ import {
 import { extensionVersion, providers } from './provider-catalog.js';
 import { mountServiceMenu, mountServicePicker } from './provider-ui.js';
 import { providerName, restorableUrl } from './provider-routes.js';
+import { selectionKey } from './provider-sessions.js';
 import { workspaceUrl, isChatId } from './workspace-service.js';
 import { listChats, watchChats } from './api-keys.js';
 
@@ -66,7 +67,7 @@ document.querySelector('#notice button').onclick = () => {
   document.querySelector('#notice').hidden = true;
 };
 const routeKey = `route:${sourceTab}`;
-const serviceKey = `service:${sourceTab}`;
+const serviceKey = selectionKey(sourceTab);
 const providerChat = document.querySelector('#provider-chat');
 const webChats = new Map(providers.map((provider) => [provider.id, {
   frame: provider.id === 'deepseek' ? chat : providerChat,
@@ -87,8 +88,10 @@ const [settings, session, profiles] = await Promise.all([
 let services = [...providers, ...profiles];
 let providerOrder = settings.providerOrder;
 const deepseek = providers[0];
-let service = [session[serviceKey], settings.defaultProvider]
+const savedService = session[serviceKey];
+let service = [savedService?.current ?? savedService, settings.defaultProvider]
   .find((value) => services.some(({ id }) => id === value)) ?? deepseek.id;
+let previousService = savedService?.current === service ? savedService.previous : undefined;
 let loaded = false;
 let switching = false;
 
@@ -137,7 +140,11 @@ async function consumePicker() {
     for (let i = 0; i < picker.steps; i++) panelPicker.advance();
   } else {
     pickerDialog.showModal();
-    panelPicker.begin(service, picker.steps);
+    if (previousService !== service && services.some(({ id }) => id === previousService)) {
+      panelPicker.begin(previousService, picker.steps - 1);
+    } else {
+      panelPicker.begin(service, picker.steps);
+    }
   }
   const pageKeys = await chrome.tabs.sendMessage(sourceTab, {
     type: 'picker-modifiers', held: picker.held, started: picker.started,
@@ -246,7 +253,8 @@ async function selectService(id) {
   try {
     if (id === deepseek.id) await loadDeepSeek();
     cancelSelection();
-    await chrome.storage.session.set({ [serviceKey]: id });
+    await chrome.storage.session.set({ [serviceKey]: { current: id, previous: service } });
+    previousService = service;
     service = id;
     renderService();
   } finally {
@@ -610,12 +618,16 @@ async function consumeCapture(task) {
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes[serviceKey] && !switching) {
-    const id = changes[serviceKey].newValue;
-    if (services.some((entry) => entry.id === id) && id !== service) {
-      cancelSelection();
-      service = id;
-      renderService();
-      if (id === deepseek.id) act(loadDeepSeek);
+    const selection = changes[serviceKey].newValue;
+    const id = selection?.current ?? selection;
+    if (services.some((entry) => entry.id === id)) {
+      previousService = selection?.previous;
+      if (id !== service) {
+        cancelSelection();
+        service = id;
+        renderService();
+        if (id === deepseek.id) act(loadDeepSeek);
+      }
     }
   }
   if (area === 'session' && changes[captureKey]?.newValue)
