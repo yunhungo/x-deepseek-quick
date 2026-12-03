@@ -474,7 +474,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         return { payload: { text, images: [], truncated: false } };
       }
     }
-    if (message.type === 'source') return { tabId };
     if (message.type === 'screenshot') {
       const [active] = await chrome.tabs.query({
         active: true,

@@ -213,19 +213,15 @@
   const blocked =
     'script,style,noscript,template,input,textarea,select,[hidden],[aria-hidden="true"]';
   function visible(element) {
-    const css = getComputedStyle(element);
-    return (
-      css.display !== 'none' &&
-      css.visibility !== 'hidden' &&
-      element.getClientRects().length > 0
-    );
+    return element.checkVisibility({ checkVisibilityCSS: true });
   }
   function snapshot(root) {
     const lines = [],
       images = [];
     let visited = 0,
       size = 0,
-      truncated = false;
+      truncated = false,
+      exhausted = false;
     function emit(text) {
       if (!text) return;
       const remaining = 180000 - size;
@@ -239,7 +235,12 @@
       if (part.length < text.length) truncated = true;
     }
     function walk(node, depth) {
-      if (++visited > 12000 || depth > 60 || size >= 180000) {
+      if (++visited > 12000 || size >= 180000) {
+        truncated = true;
+        exhausted = true;
+        return;
+      }
+      if (depth > 60) {
         truncated = true;
         return;
       }
@@ -282,8 +283,10 @@
         !['button', 'summary'].includes(tag)
       )
         emit(`[${role || tag}: ${node.getAttribute('aria-label')}]`);
-      for (const child of node.shadowRoot?.childNodes || node.childNodes)
+      for (const child of node.shadowRoot?.childNodes || node.childNodes) {
         walk(child, depth + 1);
+        if (exhausted) return;
+      }
       if (tag === 'a' && /^https?:/.test(node.href || ''))
         emit(`(${node.href})`);
       if (['p', 'div', 'section', 'article', 'tr', 'li'].includes(tag))
@@ -366,10 +369,10 @@
     }
     event.preventDefault();
     event.stopImmediatePropagation();
-    const rect = selected.getBoundingClientRect();
+    const rect = selected.tagName === 'IMG' ? selected.getBoundingClientRect() : null;
     const payload = snapshot(selected);
     stop();
-    if (selected.tagName === 'IMG') {
+    if (rect) {
       box.style.visibility = 'hidden';
       syncInteraction();
     }
@@ -378,7 +381,7 @@
         type: 'capture',
         payload,
         imageRect:
-          selected.tagName === 'IMG'
+          rect
             ? {
                 x: rect.x,
                 y: rect.y,
@@ -474,8 +477,8 @@
     if (message.type === 'page') {
       const root =
         document.querySelector('main,[role="main"],article') || document.body;
-      const payload = snapshot(root);
-      chrome.runtime.sendMessage({ type: 'capture', payload }).catch(() => {});
+      reply({ payload: snapshot(root) });
+      return;
     }
     reply({});
   });

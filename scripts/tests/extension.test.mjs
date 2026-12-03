@@ -24,7 +24,7 @@ const uploadSource = await readFile(
   new URL('../../extension/upload.js', import.meta.url),
   'utf8',
 );
-function worker(selectedText = '') {
+function worker(selectedText = '', pagePayload) {
   const handlers = {},
     calls = [];
   const state = { windowsByTab: {} };
@@ -97,7 +97,7 @@ function worker(selectedText = '') {
       get: async (id) => ({ id, windowId: 3, url: 'https://example.com/' }),
       sendMessage: async (...args) => {
         calls.push(['send', ...args]);
-        return {};
+        return args[1]?.type === 'page' ? { payload: pagePayload } : {};
       },
       create: async (options) => {
         calls.push(['create', options]);
@@ -1385,6 +1385,28 @@ test('read-only article editor text is captured while editable drafts are exclud
   });
   assert.equal(capped.truncated, true);
   assert.ok(capped.text.length < 181000);
+
+  let siblingsRead = 0;
+  const manySiblings = new Element('ARTICLE', {
+    *[Symbol.iterator]() {
+      for (let index = 0; index < 50000; index++) {
+        siblingsRead++;
+        yield text('item');
+      }
+    },
+  });
+  const bounded = vm.runInNewContext(`${functionSource}; snapshot(root)`, {
+    root: manySiblings,
+    Element,
+    Node: { TEXT_NODE: 3 },
+    host: {},
+    blocked: 'input,textarea,select',
+    visible: () => true,
+    document: { title: 'Article', body: manySiblings },
+    location: { href: 'https://example.com/article' },
+  });
+  assert.equal(bounded.truncated, true);
+  assert.equal(siblingsRead, 12000);
 });
 
 test('existing page selection bypasses both picking and full-page capture', async () => {
@@ -1405,9 +1427,11 @@ test('existing page selection bypasses both picking and full-page capture', asyn
 });
 
 test('whole-page capture uses the DOM source without requesting a debugging session', async () => {
-  const context = worker();
+  const payload = { text: 'Semantic page text', images: [], truncated: false };
+  const context = worker('', payload);
   const response = await context.message({ type: 'page' }, panel);
   assert.equal(response.ok, true);
+  assert.deepEqual(response.payload, payload);
   assert.ok(
     context.calls.some(
       (call) => call[0] === 'inject' && call[1].files?.includes('source.js'),

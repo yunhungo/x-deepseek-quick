@@ -343,8 +343,6 @@ async function capture(type) {
         target.attach = actions.attachCapture;
       }
       if (requesting !== target || service !== target.service) return;
-      await request('source');
-      if (requesting !== target || service !== target.service) return;
       selecting = type === 'pick';
       const result = await request(type);
       if (result.payload && requesting === target) {
@@ -524,7 +522,6 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       message.payload.text.length > 220000
     )
       throw new Error('网页内容无效或过大');
-    if (!message.imageRect) await request('restore');
     let file = { type: 'text/plain', text: message.payload.text };
     if (message.imageRect) {
       const r = message.imageRect;
