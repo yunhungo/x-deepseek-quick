@@ -241,25 +241,40 @@ fn local_window(app: &AppHandle, picker: bool) -> tauri::Result<WebviewWindow> {
     Ok(window)
 }
 
+fn next_highlight<'a>(
+    order: &'a [String],
+    active: &str,
+    previous: Option<&str>,
+    highlighted: Option<&str>,
+) -> &'a str {
+    if highlighted.is_none()
+        && let Some(recent) = previous.and_then(|id| order.iter().find(|entry| *entry == id))
+    {
+        return recent;
+    }
+    let start = order
+        .iter()
+        .position(|entry| entry == highlighted.unwrap_or(active))
+        .unwrap_or_default();
+    &order[(start + 1) % order.len()]
+}
+
 pub fn cycle(app: &AppHandle) -> tauri::Result<()> {
     let picker = local_window(app, true)?;
     let visible = picker.is_visible()?;
     let state = app.state::<PickerState>();
     let sessions = app.state::<Sessions>();
-    let active = sessions.active();
+    let (active, previous) = sessions.recent();
     let order = sessions.order();
     let highlighted = {
         let mut current = state.0.lock().expect("picker lock");
-        let id = if visible {
-            current.as_ref().unwrap_or(&active)
-        } else {
-            &active
-        };
-        let start = order
-            .iter()
-            .position(|entry| entry == id)
-            .unwrap_or_default();
-        let next = order[(start + 1) % order.len()].clone();
+        let next = next_highlight(
+            &order,
+            &active,
+            previous.as_deref(),
+            current.as_deref().filter(|_| visible),
+        )
+        .to_owned();
         *current = Some(next.clone());
         (next, order)
     };
@@ -531,12 +546,37 @@ pub fn close_service_picker(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::picker_height;
+    use super::{next_highlight, picker_height};
 
     #[test]
     fn picker_fits_each_catalog_row_with_padding() {
         assert_eq!(picker_height(5), 249.0);
         assert_eq!(picker_height(6), 294.0);
         assert_eq!(picker_height(8), 384.0);
+    }
+
+    #[test]
+    fn picker_starts_with_the_previous_service_and_then_follows_the_list() {
+        let order = ["first", "second", "third", "fourth"].map(String::from);
+        let first = next_highlight(&order, "second", Some("fourth"), None);
+        assert_eq!(first, "fourth");
+        assert_eq!(
+            next_highlight(&order, "second", Some("fourth"), Some(first)),
+            "first"
+        );
+        assert_eq!(
+            next_highlight(&order, "fourth", Some("second"), None),
+            "second"
+        );
+    }
+
+    #[test]
+    fn picker_falls_back_to_the_next_service_without_a_valid_previous_page() {
+        let order = ["first", "second", "third"].map(String::from);
+        assert_eq!(next_highlight(&order, "second", None, None), "third");
+        assert_eq!(
+            next_highlight(&order, "second", Some("removed"), None),
+            "third"
+        );
     }
 }

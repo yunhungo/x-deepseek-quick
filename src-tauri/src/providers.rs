@@ -228,10 +228,15 @@ impl Default for Preferences {
     }
 }
 
+struct ServiceSelection {
+    current: String,
+    previous: Option<String>,
+}
+
 pub struct Sessions {
     file: PathBuf,
     preferences: Mutex<Preferences>,
-    active: Mutex<String>,
+    selection: Mutex<ServiceSelection>,
     deepseek_home: Url,
 }
 
@@ -261,7 +266,10 @@ impl Sessions {
         }
         Ok(Self {
             file,
-            active: Mutex::new(preferences.default_provider.clone()),
+            selection: Mutex::new(ServiceSelection {
+                current: preferences.default_provider.clone(),
+                previous: None,
+            }),
             preferences: Mutex::new(preferences),
             deepseek_home,
         })
@@ -286,7 +294,16 @@ impl Sessions {
     }
 
     pub fn active(&self) -> String {
-        self.active.lock().expect("active provider lock").clone()
+        self.selection
+            .lock()
+            .expect("service selection lock")
+            .current
+            .clone()
+    }
+
+    pub fn recent(&self) -> (String, Option<String>) {
+        let selection = self.selection.lock().expect("service selection lock");
+        (selection.current.clone(), selection.previous.clone())
     }
 
     pub fn default_provider(&self) -> String {
@@ -440,16 +457,22 @@ impl Sessions {
 
     pub fn switch(&self, window: &WebviewWindow, id: &str) -> Result<(), String> {
         let url = self.destination(window.app_handle(), id)?;
-        let previous = self.active();
-        if previous == id {
+        let active = self.active();
+        if active == id {
             return Ok(());
         }
         if let Ok(url) = window.url() {
             self.remember(url);
         }
-        *self.active.lock().expect("active provider lock") = id.into();
+        let previous = std::mem::replace(
+            &mut *self.selection.lock().expect("service selection lock"),
+            ServiceSelection {
+                current: id.into(),
+                previous: Some(active),
+            },
+        );
         if let Err(error) = window.navigate(url) {
-            *self.active.lock().expect("active provider lock") = previous;
+            *self.selection.lock().expect("service selection lock") = previous;
             return Err(error.to_string());
         }
         Ok(())
