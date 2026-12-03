@@ -216,10 +216,11 @@ test('page events are left for the requesting panel rather than treated as comma
     undefined,
   );
 });
-function upload(hasInput = true) {
+function upload(hasInput = true, hostname = 'chat.deepseek.com') {
   const handlers = {},
     replies = [],
-    events = [];
+    events = [],
+    selectors = [];
   const parent = { postMessage: (message) => replies.push(message) };
   const input = {
     disabled: false,
@@ -245,14 +246,17 @@ function upload(hasInput = true) {
         sendMessage: async () => ({ ok: false }),
       },
     },
-    location: { href: 'https://chat.deepseek.com/' },
+    location: { href: `https://${hostname}/chat/`, hostname },
     MutationObserver: class {
       observe() {}
       disconnect() {}
     },
     document: {
       documentElement: {},
-      querySelectorAll: () => (hasInput ? [input] : []),
+      querySelectorAll: (selector) => {
+        selectors.push(selector);
+        return hasInput ? [input] : [];
+      },
     },
     DataTransfer: Transfer,
     File,
@@ -263,7 +267,7 @@ function upload(hasInput = true) {
   });
   const send = (data, origin = 'chrome-extension://test-id', source = parent) =>
     handlers.message({ data, origin, source });
-  return { send, input, replies, events };
+  return { send, input, replies, events, selectors };
 }
 const attachment = {
   type: 'dsquick-upload',
@@ -284,6 +288,17 @@ test('attachment retries dispatch once and preserve UUID file contents', async (
   assert.equal(context.input.files[0].name, 'uuid.txt');
   assert.equal(await context.input.files[0].text(), '# public example');
   assert.equal(context.replies.at(-1).ok, true);
+});
+
+test('Doubao attachments target the official chat uploader and ignore unrelated messages', async () => {
+  const context = upload(true, 'www.doubao.com');
+  await context.send(attachment, 'https://example.com');
+  await context.send(attachment, 'chrome-extension://test-id', {});
+  assert.equal(context.selectors.length, 0);
+  await context.send(attachment);
+  assert.deepEqual(context.selectors, ['input[type="file"][data-testid="upload-file-input"]']);
+  assert.equal(await context.input.files[0].text(), '# public example');
+  assert.equal(context.events[0].type, 'change');
 });
 test('missing or incompatible official upload controls fail explicitly', async () => {
   const context = upload(false);

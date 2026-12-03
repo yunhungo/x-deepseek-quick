@@ -68,6 +68,11 @@
         "upload.js"
       ],
       "all_frames": true
+    },
+    {
+      "matches": ["https://www.doubao.com/chat/*"],
+      "js": ["upload.js"],
+      "all_frames": true
     }
   ],
   "web_accessible_resources": [

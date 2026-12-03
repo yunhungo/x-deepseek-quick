@@ -6,6 +6,9 @@
 (() => {
   if (window === window.top) return;
   const parentOrigin = chrome.runtime.getURL('').slice(0, -1);
+  const fileInputs = location.hostname === 'www.doubao.com'
+    ? 'input[type="file"][data-testid="upload-file-input"]'
+    : 'input[type="file"]';
   window.addEventListener(
     'keydown',
     (event) => {
@@ -15,6 +18,7 @@
     true,
   );
   const completed = new Set();
+  const processing = new Set();
   window.addEventListener('message', async (event) => {
     if (
       event.source !== parent ||
@@ -23,7 +27,7 @@
     )
       return;
     const { id, files } = event.data;
-    if (typeof id !== 'string' || !Array.isArray(files) || files.length > 5)
+    if (typeof id !== 'string' || !Array.isArray(files) || !files.length || files.length > 5)
       return;
     const answer = (ok, error) =>
       parent.postMessage(
@@ -34,9 +38,11 @@
       answer(true);
       return;
     }
+    if (processing.has(id)) return;
+    processing.add(id);
     try {
       const candidates = [
-        ...document.querySelectorAll('input[type="file"]'),
+        ...document.querySelectorAll(fileInputs),
       ].filter((input) => !input.disabled);
       if (!candidates.length)
         throw new Error('未找到官网附件控件，请先登录并打开聊天');
@@ -90,6 +96,8 @@
       answer(true);
     } catch (error) {
       answer(false, error.message);
+    } finally {
+      processing.delete(id);
     }
   });
   function announce() {

@@ -35,12 +35,9 @@ function configureGlass() {
   );
 }
 chat.addEventListener('load', configureGlass);
-let ready = false,
-  timer,
-  requesting = null,
-  busy = false;
+let timer;
+let requesting = null;
 const sourceTab = Number(new URLSearchParams(location.search).get('source'));
-const pending = [];
 function notify(text) {
   const notice = document.querySelector('#notice');
   notice.querySelector('span').textContent = text;
@@ -68,6 +65,12 @@ document.querySelector('#notice button').onclick = () => {
 const routeKey = `route:${sourceTab}`;
 const serviceKey = `service:${sourceTab}`;
 const providerChat = document.querySelector('#provider-chat');
+const webChats = new Map(providers.map((provider) => [provider.id, {
+  frame: provider.id === 'deepseek' ? chat : providerChat,
+  origin: new URL(provider.home).origin,
+  ready: false,
+  pending: null,
+}]));
 const openWebChat = document.querySelector('#open-web-chat');
 const frames = new Map();
 const chatContainer = document.querySelector('main');
@@ -194,8 +197,6 @@ function renderService() {
     openWebChat.title = `在官网打开${providerName(provider)}`;
     openWebChat.setAttribute('aria-label', openWebChat.title);
   }
-  document.getElementById('pick').hidden = !deepseekSelected && !inWorkspace;
-  document.getElementById('page').hidden = !deepseekSelected && !inWorkspace;
   document.getElementById('login').hidden = !deepseekSelected;
 }
 
@@ -321,12 +322,12 @@ document.querySelector('#pick').onclick = () => capture('pick');
 document.querySelector('#page').onclick = () => capture('page');
 async function capture(type) {
   await act(async () => {
-    if (requesting || (service === deepseek.id && busy)) throw new Error('请等待当前附件处理完成');
-    if (service === deepseek.id && pending.length) {
-      await deliver();
+    const webChat = webChats.get(service);
+    if (requesting || webChat?.pending?.sent) throw new Error('请等待当前附件处理完成');
+    if (webChat?.pending) {
+      deliver(webChat);
       return;
     }
-    if (service !== deepseek.id && !isChatId(service)) throw new Error('当前聊天暂不支持网页附件');
     const actions = workspaceActions.querySelector(`[data-chat-actions="${CSS.escape(service)}"]`);
     const target = { service, type, actions, attach: actions?.attachCapture };
     requesting = target;
@@ -369,8 +370,10 @@ async function attachCapture(target, file) {
     await target.attach(namedFile);
     return;
   }
-  pending.push({ id, files: [namedFile] });
-  await deliver();
+  const webChat = webChats.get(target.service);
+  if (webChat.pending) throw new Error('请等待当前附件处理完成');
+  webChat.pending = { id, files: [namedFile] };
+  deliver(webChat);
 }
 if (floating) {
   const pin = document.querySelector('#pin');
@@ -404,14 +407,6 @@ window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !themeMenu.hidden) return;
   cancelSelection();
 });
-window.addEventListener('message', (event) => {
-  if (
-    event.origin === 'https://chat.deepseek.com' &&
-    event.source === chat.contentWindow &&
-    event.data?.type === 'dsquick-escape'
-  )
-    cancelSelection();
-});
 let pointer;
 const toolbar = document.querySelector('#toolbar');
 toolbar.addEventListener('dblclick', (event) => {
@@ -437,50 +432,56 @@ for (const type of ['pointerup', 'lostpointercapture'])
   toolbar.addEventListener(type, () => {
     pointer = undefined;
   });
-async function deliver() {
-  if (!ready || busy || !pending.length) return;
-  busy = true;
-  const item = pending[0];
-  chat.contentWindow.postMessage(
-    { type: 'dsquick-upload', id: item.id, files: item.files },
-    'https://chat.deepseek.com',
-  );
+function deliver(webChat) {
+  webChat.pending.failed = false;
+  sendPending(webChat);
+  if (webChat.pending.sent || webChat !== webChats.get(service)) return;
+  notify('网页已抓取，正在等待官网聊天加载');
+}
+function attachmentFailed(webChat, message) {
+  const item = webChat.pending;
+  clearTimeout(item.timeout);
+  item.sent = false;
+  item.failed = true;
+  if (webChat === webChats.get(service)) notify(message);
+}
+function sendPending(webChat) {
+  const item = webChat.pending;
+  if (!item || item.sent || item.failed || !webChat.ready) return;
+  item.sent = true;
   item.timeout = setTimeout(() => {
-    busy = false;
-    notify('官网尚未接受附件，请打开附件控件后再点整页或选择');
+    attachmentFailed(webChat, '官网尚未确认附件，请点击采集按钮重试');
   }, 8000);
+  webChat.frame.contentWindow.postMessage(
+    { type: 'dsquick-upload', id: item.id, files: item.files },
+    webChat.origin,
+  );
 }
 window.addEventListener('message', (event) => {
-  if (
-    event.origin !== 'https://chat.deepseek.com' ||
-    event.source !== chat.contentWindow
-  )
-    return;
-  if (['dsquick-ready', 'dsquick-location'].includes(event.data?.type)) {
-    const href = restorableUrl(deepseek, event.data.href);
-    if (href) chrome.storage.session.set({ [routeKey]: href }).catch(() => {});
+  const webChat = [...webChats.values()].find(({ origin, frame }) =>
+    event.origin === origin && event.source === frame.contentWindow);
+  if (!webChat) return;
+  const { type, href, scheme, id, ok, error } = event.data ?? {};
+  if (type === 'dsquick-escape' && webChat === webChats.get(service)) cancelSelection();
+  if (webChat.frame === chat) {
+    if (['dsquick-ready', 'dsquick-location'].includes(type)) {
+      const route = restorableUrl(deepseek, href);
+      if (route) chrome.storage.session.set({ [routeKey]: route }).catch(() => {});
+    }
+    if (type === 'dsquick-glass-ready' && ['light', 'dark'].includes(scheme)) chat.style.colorScheme = scheme;
+    if (type === 'dsquick-ready') configureGlass();
   }
-  if (
-    event.data?.type === 'dsquick-glass-ready' &&
-    ['light', 'dark'].includes(event.data.scheme)
-  )
-    chat.style.colorScheme = event.data.scheme;
-  if (event.data?.type === 'dsquick-ready') {
-    configureGlass();
-    ready = true;
-    deliver();
+  if (type === 'dsquick-ready') {
+    webChat.ready = true;
+    sendPending(webChat);
   }
-  if (
-    event.data?.type === 'dsquick-result' &&
-    event.data.id === pending[0]?.id
-  ) {
-    clearTimeout(pending[0].timeout);
-    busy = false;
-    if (event.data.ok) {
-      pending.shift();
-      deliver();
+  const item = webChat.pending;
+  if (item && type === 'dsquick-result' && id === item.id) {
+    if (ok) {
+      clearTimeout(item.timeout);
+      webChat.pending = null;
     } else {
-      notify((event.data.error || '附件添加失败') + '；点击采集按钮重试');
+      attachmentFailed(webChat, (error || '附件添加失败') + '；点击采集按钮重试');
     }
   }
 });
@@ -565,7 +566,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 });
 window.addEventListener('pagehide', () => {
   clearTimeout(timer);
-  for (const item of pending) clearTimeout(item.timeout);
+  for (const webChat of webChats.values()) clearTimeout(webChat.pending?.timeout);
 });
 
 if (service === deepseek.id) await act(loadDeepSeek);
