@@ -7,7 +7,7 @@ import { ComposerPrimitive, useAui, useAuiEvent, useAuiState } from '@assistant-
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Draft } from '../Workspace/Workspace';
 import type { Connection, ServiceTier, ThinkingLevel } from '../config';
-import type { DiscoveredModel } from '../../model-catalog.js';
+import type { DiscoveredModel } from '@/extension/model-catalog.js';
 import { ModelMenu } from '../ModelMenu/ModelMenu';
 import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
 import { ChatAttachment } from '../ChatAttachment/ChatAttachment';

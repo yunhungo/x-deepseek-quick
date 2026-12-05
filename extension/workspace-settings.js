@@ -88,8 +88,8 @@ export function mountWorkspaceSettings(root, refresh, mountSettingsSelect) {
   }
 
   function updateActions() {
-    const { preset, keyRequired } = apiProviders[provider];
-    const missingAddress = !preset && !baseURL.value.trim();
+    const { fixedBaseURL, keyRequired } = apiProviders[provider];
+    const missingAddress = !fixedBaseURL && !baseURL.value.trim();
     const missingKey = keyRequired && !secret.value.trim() && !keptKey();
     fetchButton.disabled = Boolean(fetchController) || missingAddress || missingKey;
     fetchButton.textContent = fetchController ? '获取中…' : '获取模型';
@@ -127,10 +127,10 @@ export function mountWorkspaceSettings(root, refresh, mountSettingsSelect) {
   }
 
   function updateProvider() {
-    const { preset, keyRequired } = apiProviders[provider];
-    addressField.hidden = preset;
-    baseURL.disabled = preset;
-    baseURL.required = !preset;
+    const { fixedBaseURL, keyRequired, modelPlaceholder } = apiProviders[provider];
+    addressField.hidden = fixedBaseURL;
+    baseURL.disabled = fixedBaseURL;
+    baseURL.required = !fixedBaseURL;
     const keep = keptKey();
     const needsNewKey = profile?.hasKey && !keep;
     keyless.parentElement.hidden = !needsNewKey || keyRequired || Boolean(secret.value);
@@ -139,7 +139,7 @@ export function mountWorkspaceSettings(root, refresh, mountSettingsSelect) {
     optionalKey.textContent = keep ? '已保存' : '选填';
     secret.required = !keep && (keyRequired || (needsNewKey && !keyless.checked));
     secret.placeholder = keep ? '输入新 Key 可替换' : needsNewKey ? '输入新接口的 API Key' : '';
-    model.placeholder = provider === 'doubao' ? '模型 ID 或接入点 ID' : '输入模型 ID';
+    model.placeholder = modelPlaceholder;
     updateActions();
   }
 

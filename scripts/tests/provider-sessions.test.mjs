@@ -85,3 +85,23 @@ test('the extension catalog contains exactly the two independently embedded prov
   assert.ok(accessible.includes('workspace.html'));
   assert.ok(!accessible.some((resource) => resource.startsWith('workspace-assets/')));
 });
+
+test('extension and desktop fixtures use the same official conversation route contract', async () => {
+  const fixtures = JSON.parse(await readFile(new URL('./provider-routes.fixtures.json', import.meta.url), 'utf8'));
+  for (const { provider: id, input, expected } of fixtures) {
+    const provider = providers.find((item) => item.id === id);
+    assert.ok(provider, id);
+    assert.equal(restorableUrl(provider, input), expected, input);
+    if (expected) assert.equal(restorableUrl(provider, expected), expected);
+  }
+});
+
+test('route length is limited before and after canonical URL encoding', () => {
+  const provider = providers.find(({ id }) => id === 'doubao');
+  const base = 'https://www.doubao.com/chat?chatId=';
+  const limit = base + 'a'.repeat(8192 - base.length);
+  assert.equal(restorableUrl(provider, limit), limit);
+  assert.equal(restorableUrl(provider, limit + 'a'), null);
+  assert.equal(restorableUrl(provider, base + '字'.repeat(1000)), null);
+  assert.equal(restorableUrl(provider, base + '~'.repeat(3000)), null);
+});

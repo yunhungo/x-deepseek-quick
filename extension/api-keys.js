@@ -5,37 +5,23 @@
  */
 import { apiAccess, apiFetch, chatStore, watchApiAccess, watchStorage } from './chat-host.js';
 import { chatIcon, isChatId, legacyChatId } from './workspace-service.js';
-import { modelIdPattern, readModelPage } from './model-catalog.js';
+import { modelIdPattern, modelListProtocols, readModelPage } from './model-catalog.js';
+import { apiProviders, isProvider } from './api-providers.js';
 
-export const apiProviders = {
-  custom: { label: 'OpenAI Chat Completions', baseURL: '', preset: false, keyRequired: false },
-  openai: { label: 'OpenAI Responses', baseURL: 'https://api.openai.com/v1', preset: false, keyRequired: true },
-  anthropic: { label: 'Anthropic Messages', baseURL: 'https://api.anthropic.com/v1', preset: false, keyRequired: true },
-  google: { label: 'Gemini API', baseURL: 'https://generativelanguage.googleapis.com/v1beta', preset: false, keyRequired: true },
-  deepseek: { label: 'DeepSeek', baseURL: 'https://api.deepseek.com', preset: true, keyRequired: true },
-  doubao: { label: '火山方舟', baseURL: 'https://ark.cn-beijing.volces.com/api/v3', preset: true, keyRequired: true },
-};
+export { apiProviders, isProvider };
 
-/** @typedef {keyof typeof apiProviders} ProviderId */
+/** @typedef {import('./api-providers.js').ProviderId} ProviderId */
 /** @typedef {import('./model-catalog.js').DiscoveredModel} DiscoveredModel */
 /** @typedef {{id: string, name?: string, iconSrc: string, model: string, catalog?: DiscoveredModel[], provider: ProviderId, baseURL?: string, secret: string, created: number}} ChatRecord */
-// Older saved chats could omit the model and used these implicit defaults.
-/** @type {Partial<Record<ProviderId, string>>} */
-const legacyDefaults = { deepseek: 'deepseek-flash', doubao: 'doubao-seed-2-1-pro-260915' };
 const storeName = 'chats';
 const revisionKey = 'workspaceChatRevision';
 const validSecret = /^[\x21-\x7e]{1,512}$/;
 /** @type {Promise<IDBDatabase> | undefined} */
 let database;
 
-/** @param {unknown} value @returns {value is ProviderId} */
-export function isProvider(value) {
-  return typeof value === 'string' && Object.hasOwn(apiProviders, value);
-}
-
 /** @param {ProviderId} left @param {ProviderId} right */
 export function sharesApiKey(left, right) {
-  return left === right || ([left, right].every((provider) => provider === 'custom' || provider === 'openai'));
+  return left === right || (isProvider(left) && isProvider(right) && apiProviders[left].keyFamily === apiProviders[right].keyFamily);
 }
 
 /**
@@ -44,7 +30,7 @@ export function sharesApiKey(left, right) {
  */
 export function resolveApiBaseURL(provider, value) {
   if (!isProvider(provider)) return '';
-  if (apiProviders[provider].preset) return apiProviders[provider].baseURL;
+  if (apiProviders[provider].fixedBaseURL) return apiProviders[provider].baseURL;
   if (!value || value.length > 1024) return '';
   try {
     const url = new URL(value.trim());
@@ -165,7 +151,7 @@ async function inStore(mode, get) {
 function publicProfile(record) {
   const { id, provider, iconSrc, secret } = record;
   const catalog = record.catalog ?? [];
-  const model = record.model || (secret && legacyDefaults[provider]) || '';
+  const model = record.model || (secret && apiProviders[provider].legacyModel) || '';
   const title = catalog.find((item) => item.id === model)?.label || model || apiProviders[provider].label;
   return { id, provider, iconSrc, model, catalog, name: title, hasKey: Boolean(secret),
     baseURL: resolveApiBaseURL(provider, record.baseURL) };
@@ -220,20 +206,14 @@ async function authorize(baseURL) {
   if (!await apiAccess(baseURL, true)) throw new Error('请允许扩展访问该 API 地址。');
 }
 
-/** @param {ProviderId} provider @param {string} [key] */
-function modelHeaders(provider, key) {
-  if (provider === 'anthropic') return { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
-  if (provider === 'google') return { 'x-goog-api-key': key };
-  return key ? { Authorization: `Bearer ${key}` } : undefined;
-}
-
 /**
  * @param {{id?: string, provider: ProviderId, baseURL?: string, secret: string}} values
  * @param {AbortSignal} signal
  */
 export async function discoverModels({ id, provider, baseURL: address, secret }, signal) {
   const baseURL = requireApiBaseURL(provider, address);
-  const { keyRequired } = apiProviders[provider];
+  const { keyRequired, modelList } = apiProviders[provider];
+  const discovery = modelListProtocols[modelList];
   const typedKey = secret.trim();
   if ((typedKey || (!id && keyRequired)) && !validSecret.test(typedKey))
     throw new Error('请输入有效的 API Key。');
@@ -246,7 +226,7 @@ export async function discoverModels({ id, provider, baseURL: address, secret },
 
   const url = new URL(`${baseURL}/models`);
   const options = {
-    headers: modelHeaders(provider, key),
+    headers: discovery.headers(key),
     credentials: 'omit',
     redirect: 'error',
     cache: 'no-store',
@@ -259,6 +239,7 @@ export async function discoverModels({ id, provider, baseURL: address, secret },
     if (response.status === 401 || response.status === 403) throw new Error('API Key 无效或没有查询模型的权限。');
     if (response.status === 404) throw new Error('这个地址未提供模型列表，可手动输入模型 ID。');
     if (!response.ok) throw new Error(`获取模型失败（HTTP ${response.status}）。`);
+    /** @type {unknown} */
     let payload;
     try {
       payload = await response.json();
@@ -268,9 +249,9 @@ export async function discoverModels({ id, provider, baseURL: address, secret },
     }
     const { entries, cursor } = readModelPage(provider, payload);
     for (const entry of entries) if (!models.has(entry.id)) models.set(entry.id, entry);
-    if (!cursor || cursors.has(cursor)) break;
+    if (!discovery.cursorParameter || !cursor || cursors.has(cursor)) break;
     cursors.add(cursor);
-    url.searchParams.set(provider === 'google' ? 'pageToken' : 'after_id', cursor);
+    url.searchParams.set(discovery.cursorParameter, cursor);
   }
   return Array.from(models.values()).slice(0, 500);
 }

@@ -7,10 +7,12 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { SimpleImageAttachmentAdapter, SimpleTextAttachmentAdapter } from '@assistant-ui/react';
 import { createServer } from 'vite';
+import { sourceAlias } from '../source-alias.mjs';
 
 const server = await createServer({
   configFile: false,
-  server: { middlewareMode: true, hmr: false, watch: null },
+  resolve: { alias: sourceAlias },
+  server: { middlewareMode: true, ws: false, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => server.close());

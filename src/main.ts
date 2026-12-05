@@ -4,16 +4,16 @@
  * @author yunhungo
  */
 import './chat-host';
-import { listChats, watchChats } from '../extension/api-keys.js';
-import chatDialog from '../extension/chat-settings.html?raw';
-import { mountWorkspaceSettings } from '../extension/workspace-settings.js';
-import { mountSettingsSelect } from '../extension/workspace/SettingsSelect/SettingsSelect';
+import { listChats, watchChats } from '@/extension/api-keys.js';
+import chatDialog from '@/extension/chat-settings.html?raw';
+import { mountWorkspaceSettings } from '@/extension/workspace-settings.js';
+import { mountSettingsSelect } from '@/extension/workspace/SettingsSelect/SettingsSelect';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { mountShortcutSettings } from './shortcut-settings';
-import commonProviders from '../shared/providers.json';
-import desktopProviders from '../src-tauri/desktop-providers.json';
-import { mountServicePicker, mountServiceSettings } from '../shared/provider-ui.js';
+import commonProviders from '@/shared/providers.json';
+import desktopProviders from '@/src-tauri/desktop-providers.json';
+import { mountServicePicker, mountServiceSettings } from '@/shared/provider-ui.js';
 
 const providers = [...commonProviders, ...desktopProviders];
 const isMac = /Mac/.test(navigator.platform);
@@ -66,7 +66,7 @@ async function init() {
     await invoke('sync_api_chats', { chats: profiles.map(({ id, name }) => ({ id, name })) });
     const [value, , , , order] = await invoke<Preferences>('get_service_preferences');
     const services = [...providers, ...profiles.map((profile) => ({ ...profile, managed: true }))];
-    document.getElementById('settings-services')!.replaceChildren();
+    document.getElementById('settings-services')?.replaceChildren();
     mountServiceSettings(document, services, {
       value, order, showIcons: true, edit: editChat,
       save: (id: string) => invoke('set_default_provider', { id }),

@@ -6,6 +6,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { fileCardStyles } from './file-card-styles.mjs';
+import { sourceAlias } from './source-alias.mjs';
 import { compile } from 'sass';
 import { build } from 'vite';
 const extensionRoot = new URL('../extension/', import.meta.url);
@@ -25,6 +26,7 @@ for (const file of [
   'workspace-service.js',
   'workspace-settings.js',
   'api-keys.js',
+  'api-providers.js',
   'chat-host.js',
   'model-catalog.js',
   'plugin-notice.js',
@@ -102,6 +104,7 @@ await Promise.all(['qwen', 'google-ai', 'chatgpt'].map((icon) =>
 await build({
   root: fileURLToPath(extensionRoot),
   configFile: false,
+  resolve: { alias: sourceAlias },
   publicDir: false,
   base: './',
   plugins: [{

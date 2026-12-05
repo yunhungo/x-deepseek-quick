@@ -6,9 +6,11 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { createServer } from 'vite';
+import { sourceAlias } from '../source-alias.mjs';
 
 const server = await createServer({
-  configFile: false, server: { middlewareMode: true, hmr: false, watch: null },
+  configFile: false, server: { middlewareMode: true, ws: false, hmr: false, watch: null },
+  resolve: { alias: sourceAlias },
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => server.close());

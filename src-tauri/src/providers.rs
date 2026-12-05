@@ -14,6 +14,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use url::Url;
 
 const DEEPSEEK: &str = "deepseek";
+const MAX_ROUTE_LENGTH: usize = 8192;
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+M";
 #[cfg(target_os = "macos")]
 const DEFAULT_OPEN_SHORTCUT: &str = "Super+Space";
@@ -46,7 +47,7 @@ impl Provider {
     }
 
     fn restorable(&self, mut url: Url) -> Option<Url> {
-        if url.as_str().len() > 8192
+        if url.as_str().len() > MAX_ROUTE_LENGTH
             || url.scheme() != "https"
             || url.port().is_some()
             || !url.username().is_empty()
@@ -60,33 +61,18 @@ impl Provider {
         {
             return None;
         }
-        let google = self.id == "google-ai";
-        if google
-            && !matches!(url.path(), "/ai" | "/aimode")
-            && !(url.path() == "/search"
-                && url
-                    .query_pairs()
-                    .any(|(key, val)| key == "udm" && val == "50"))
-        {
-            return None;
-        }
+        // The extension catalog only uses the shared conversation query policy.
+        let keep_param = if self.id == "google-ai" {
+            if !google_ai_path(&url) {
+                return None;
+            }
+            google_ai_param
+        } else {
+            conversation_param
+        };
         let params = url
             .query_pairs()
-            .filter(|(key, _)| {
-                if google {
-                    matches!(key.as_ref(), "udm" | "q" | "aep" | "ntc" | "mtid" | "mstk")
-                } else {
-                    matches!(
-                        key.to_ascii_lowercase().as_str(),
-                        "chatid"
-                            | "conversationid"
-                            | "sessionid"
-                            | "chat_id"
-                            | "conversation_id"
-                            | "session_id"
-                    )
-                }
-            })
+            .filter(|(key, _)| keep_param(key))
             .map(|(key, value)| (key.into_owned(), value.into_owned()))
             .collect::<Vec<_>>();
         url.set_query(None);
@@ -94,7 +80,8 @@ impl Provider {
             url.query_pairs_mut().extend_pairs(params);
         }
         if url.fragment().is_some_and(|fragment| {
-            !fragment.starts_with('/')
+            fragment.len() < 2
+                || !fragment.starts_with('/')
                 || private_path(fragment)
                 || !fragment
                     .bytes()
@@ -102,8 +89,27 @@ impl Provider {
         }) {
             url.set_fragment(None);
         }
-        Some(url)
+        (url.as_str().len() <= MAX_ROUTE_LENGTH).then_some(url)
     }
+}
+
+fn conversation_param(key: &str) -> bool {
+    matches!(
+        key.to_ascii_lowercase().as_str(),
+        "chatid" | "conversationid" | "sessionid" | "chat_id" | "conversation_id" | "session_id"
+    )
+}
+
+fn google_ai_path(url: &Url) -> bool {
+    matches!(url.path(), "/ai" | "/aimode")
+        || (url.path() == "/search"
+            && url
+                .query_pairs()
+                .any(|(key, val)| key == "udm" && val == "50"))
+}
+
+fn google_ai_param(key: &str) -> bool {
+    matches!(key, "udm" | "q" | "aep" | "ntc" | "mtid" | "mstk")
 }
 
 fn private_path(path: &str) -> bool {
@@ -409,6 +415,7 @@ impl Sessions {
             .expect("preferences lock")
             .routes
             .get(&provider.id)
+            .filter(|href| href.encode_utf16().count() <= MAX_ROUTE_LENGTH)
             .and_then(|href| Url::parse(href).ok())
             .and_then(|url| provider.restorable(url))
             .unwrap_or_else(|| {
@@ -539,5 +546,93 @@ mod tests {
                 .restorable(Url::parse("https://www.doubao.com/oauth/callback").unwrap())
                 .is_none()
         );
+    }
+
+    #[test]
+    fn shared_conversation_routes_match_the_extension_contract() {
+        #[derive(Deserialize)]
+        struct Fixture {
+            provider: String,
+            input: String,
+            expected: Option<String>,
+        }
+
+        let fixtures: Vec<Fixture> = serde_json::from_str(include_str!(
+            "../../scripts/tests/provider-routes.fixtures.json"
+        ))
+        .unwrap();
+        for fixture in fixtures {
+            let provider = get(&fixture.provider).unwrap();
+            let restore = |href: &str| {
+                Url::parse(href)
+                    .ok()
+                    .and_then(|url| provider.restorable(url))
+                    .map(String::from)
+            };
+            assert_eq!(
+                restore(&fixture.input),
+                fixture.expected,
+                "{}",
+                fixture.input
+            );
+            if let Some(expected) = fixture.expected.as_deref() {
+                assert_eq!(restore(expected).as_deref(), Some(expected));
+            }
+        }
+    }
+
+    #[test]
+    fn route_length_is_bounded_before_and_after_canonical_encoding() {
+        let provider = get("doubao").unwrap();
+        let base = "https://www.doubao.com/chat?chatId=";
+        let limit = format!("{base}{}", "a".repeat(MAX_ROUTE_LENGTH - base.len()));
+        let restore = |href: &str| {
+            provider
+                .restorable(Url::parse(href).unwrap())
+                .map(String::from)
+        };
+        assert_eq!(restore(&limit).as_deref(), Some(limit.as_str()));
+        for suffix in [
+            "a".repeat(MAX_ROUTE_LENGTH),
+            "字".repeat(1000),
+            "~".repeat(3000),
+        ] {
+            assert_eq!(restore(&format!("{base}{suffix}")), None);
+        }
+    }
+
+    #[test]
+    fn google_ai_mode_uses_its_desktop_path_and_query_policy() {
+        let provider = get("google-ai").unwrap();
+        let restore = |href: &str| {
+            provider
+                .restorable(Url::parse(href).unwrap())
+                .map(String::from)
+        };
+        for (path, expected) in [
+            (
+                "/ai?q=a%20b&chatId=discard&token=discard",
+                Some("/ai?q=a+b"),
+            ),
+            (
+                "/aimode?mtid=12&mstk=34&ntc=1&aep=2",
+                Some("/aimode?mtid=12&mstk=34&ntc=1&aep=2"),
+            ),
+            (
+                "/search?udm=50&q=topic&utm_source=discard",
+                Some("/search?udm=50&q=topic"),
+            ),
+            ("/search?q=topic", None),
+            ("/search?udm=14&q=topic", None),
+            ("/search?UDM=50&q=topic", None),
+            ("/ai/", None),
+            ("/oauth/callback?udm=50", None),
+        ] {
+            let base = "https://www.google.com";
+            assert_eq!(
+                restore(&format!("{base}{path}")),
+                expected.map(|path| format!("{base}{path}"))
+            );
+        }
     }
 }

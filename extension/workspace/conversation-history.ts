@@ -3,9 +3,9 @@
  * @description 保存本地会话的可见正文、模型和列表标题
  * @author yunhungo
  */
-import { chatStore } from '../chat-host.js';
+import { chatStore } from '@/extension/chat-host.js';
 import { z } from 'zod';
-import { isChatId, legacyChatId } from '../workspace-service.js';
+import { isChatId, legacyChatId } from '@/extension/workspace-service.js';
 import { connectionSchema, serviceTierSchema, thinkingLevelSchema } from './config';
 import type { Connection, ServiceTier, ThinkingLevel } from './config';
 

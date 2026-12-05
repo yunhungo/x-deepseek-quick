@@ -1,0 +1,230 @@
+/**
+ * @created 2026-12-05
+ * @description 验证协议参数、思考能力和网页选区审批的续跑边界
+ * @author yunhungo
+ */
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { readUIMessageStream } from 'ai';
+import { createServer } from 'vite';
+import { sourceAlias } from '../source-alias.mjs';
+
+const server = await createServer({
+  configFile: false, resolve: { alias: sourceAlias },
+  server: { middlewareMode: true, ws: false, hmr: false, watch: null },
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => server.close());
+
+const { createAgent, createTransport } = await server.ssrLoadModule('/extension/workspace/agent.ts');
+const { thinkingLabel, thinkingLevels, supportsFastMode } = await server.ssrLoadModule('/extension/workspace/config.ts');
+const { supportsPageSelection } = await server.ssrLoadModule('/extension/workspace/provider-capabilities.ts');
+const { prepareAgentMessages } = await server.ssrLoadModule('/extension/workspace/request-context.ts');
+
+const source = { id: 7, url: 'https://example.org/article', host: 'example.org' };
+const openai = { connection: { provider: 'openai', model: 'gpt-6-sol' }, effort: 'high',
+  baseURL: 'https://example.org/v1', keyId: 'workspace', webSearch: false, serviceTier: 'auto',
+  usePageSelection: true, source };
+
+test('model settings keep catalog priority, provider defaults and legacy fallbacks independent', () => {
+  const catalog = [{ id: 'deepseek-v4-pro', levels: ['off', 'medium', 'unknown'] }];
+  const deepseek = { provider: 'deepseek', model: 'deepseek-v4-pro' };
+  assert.deepEqual(thinkingLevels(deepseek, catalog), ['off', 'medium']);
+  assert.deepEqual(thinkingLevels(deepseek, []), ['off', 'low', 'high', 'max']);
+  assert.deepEqual(thinkingLevels({ ...deepseek, model: 'constructor' }, []), ['off']);
+  assert.deepEqual(thinkingLevels({ provider: 'doubao', model: 'doubao-seed-2-1-lite-260915' }, []),
+    ['off', 'low', 'medium', 'high']);
+  assert.deepEqual(thinkingLevels(openai.connection, []), ['off', 'none', 'low', 'medium', 'high', 'xhigh', 'max']);
+  assert.deepEqual(thinkingLevels({ provider: 'anthropic', model: deepseek.model }, catalog), ['off']);
+  assert.deepEqual(thinkingLevels({ provider: 'google', model: deepseek.model }, catalog), ['off']);
+  assert.equal(thinkingLabel('doubao', 'off'), '快速回答');
+  assert.equal(thinkingLabel('custom', 'off'), '自动');
+  assert.equal(thinkingLabel('deepseek', 'high'), '高');
+  assert.equal(supportsFastMode(openai.connection), true);
+  assert.equal(supportsFastMode({ provider: 'deepseek', model: 'gpt-6-sol' }), false);
+});
+
+const protocolCases = [
+  { provider: 'openai', path: '/v1/responses', canThinkWithTools: true },
+  { provider: 'custom', path: '/v1/chat/completions', canThinkWithTools: false },
+  { provider: 'anthropic', path: '/v1/messages', canThinkWithTools: true },
+  { provider: 'google', path: '/v1/models/gpt-6-sol:streamGenerateContent', canThinkWithTools: true },
+  { provider: 'deepseek', path: '/v1/chat/completions', canThinkWithTools: false, thinkingToggle: true },
+  { provider: 'doubao', path: '/v1/chat/completions', canThinkWithTools: false, thinkingToggle: true },
+];
+
+for (const { provider, path, canThinkWithTools, thinkingToggle } of protocolCases) {
+  test(provider + ' uses its protocol parameters and exposes readPage only in supported modes', async (t) => {
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      requests.push({ url: new URL(url), init, body: JSON.parse(init.body) });
+      return Response.json({ error: { message: 'fixture unavailable' } }, { status: 400 });
+    });
+    for (const effort of ['off', 'none', 'high']) {
+      const agent = await createAgent({ ...openai, effort, serviceTier: 'priority',
+        connection: { ...openai.connection, provider } }, 'fixture-key');
+      const stream = await agent.stream({ prompt: '分析网页选区', onError() {} });
+      await stream.consumeStream();
+      const { url, init, body } = requests.at(-1);
+      const hasPageTool = (body.tools ?? []).some((tool) =>
+        tool.name === 'readPage' || tool.function?.name === 'readPage' ||
+        tool.functionDeclarations?.some(({ name }) => name === 'readPage'));
+      const thinking = effort === 'high';
+      assert.equal(url.pathname, path);
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.credentials, 'omit');
+      assert.equal(supportsPageSelection(provider, effort), !thinking || canThinkWithTools);
+      assert.equal(hasPageTool, !thinking || canThinkWithTools);
+      assert.deepEqual(body.thinking, thinkingToggle ? { type: thinking ? 'enabled' : 'disabled' } : undefined);
+      if (provider === 'openai') {
+        assert.equal(body.store, false);
+        assert.equal(body.service_tier, 'priority');
+        assert.equal(body.reasoning?.effort, effort === 'off' ? undefined : effort);
+        assert.equal(body.max_output_tokens, thinking ? 8192 : 4096);
+        if (thinking) assert.ok(body.include.includes('reasoning.encrypted_content'));
+      } else if (provider === 'custom') {
+        assert.equal(body.max_completion_tokens, thinking ? 8192 : 4096);
+        assert.equal(body.max_tokens, undefined);
+        assert.equal(body.reasoning_effort, effort === 'off' ? undefined : effort);
+      } else if (thinkingToggle) {
+        assert.equal(body.max_tokens, thinking ? 8192 : 4096);
+        assert.equal(body.reasoning_effort, thinking ? effort : undefined);
+      }
+    }
+  });
+}
+
+test('history filtering keeps the active turn signatures and tool results together', () => {
+  const text = { type: 'text', text: '可见回复' };
+  const reason = { type: 'reasoning', text: '', providerOptions: { google: { thoughtSignature: 'signature' } } };
+  const call = { type: 'tool-call', toolName: 'readPage', toolCallId: 'call_7', input: {} };
+  const messages = [
+    { role: 'user', content: '此前的问题' },
+    { role: 'assistant', content: [reason, text] },
+    { role: 'user', content: '当前问题' },
+    { role: 'assistant', content: [reason, call] },
+    { role: 'tool', content: [{ type: 'tool-result', toolName: 'readPage', toolCallId: 'call_7', output: { type: 'text', value: '选区' } }] },
+  ];
+  assert.deepEqual(prepareAgentMessages(messages, {
+    keepToolHistory: true, keepTurnReasoning: true, keepHostedResults: false,
+  }), [messages[0], { role: 'assistant', content: [text] }, ...messages.slice(2)]);
+  assert.deepEqual(prepareAgentMessages(messages, {
+    keepToolHistory: false, keepTurnReasoning: false, keepHostedResults: false,
+  }), [messages[0], { role: 'assistant', content: [text] }, messages[2]]);
+});
+
+function responseStream(chunks) {
+  return new Response(chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(''), {
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
+
+function outputEvents(item, output_index, added = item) {
+  return [
+    { type: 'response.output_item.added', output_index, item: added },
+    { type: 'response.output_item.done', output_index, item },
+  ];
+}
+
+function fixtureStorage(t, record) {
+  const database = {
+    close() {},
+    transaction() {
+      const transaction = { objectStore: () => ({
+        get(id) {
+          const request = { result: id === record.id ? record : undefined };
+          queueMicrotask(() => { request.onsuccess(); transaction.oncomplete(); });
+          return request;
+        },
+      }) };
+      return transaction;
+    },
+  };
+  const indexedDB = { open() {
+    const request = { result: database };
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  } };
+  const reads = [];
+  const chrome = {
+    storage: { local: { get: async () => ({}) } },
+    permissions: { contains: async () => true },
+    tabs: { get: async (id) => id === source.id ? { url: source.url } : null },
+    scripting: { executeScript: async (details) => {
+      reads.push(details);
+      return [{ result: '仅在审批后发送的选区' }];
+    } },
+  };
+  Object.assign(globalThis, { indexedDB, chrome });
+  t.after(() => {
+    database.onversionchange?.();
+    delete globalThis.indexedDB;
+    delete globalThis.chrome;
+  });
+  return reads;
+}
+
+for (const decision of ['approved', 'denied', 'disabled']) {
+  test('Responses handles a thinking tool call after the selection is ' + decision, async (t) => {
+    const webSearch = decision === 'approved';
+    const reads = fixtureStorage(t, { id: openai.keyId, provider: 'openai', baseURL: openai.baseURL, secret: 'fixture-key' });
+    const bodies = [];
+    t.mock.method(globalThis, 'fetch', async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      if (bodies.length === 1) return responseStream([
+        ...outputEvents({ type: 'reasoning', id: 'rs_active', encrypted_content: 'opaque-reasoning' }, 0),
+        ...(webSearch ? outputEvents({ type: 'web_search_call', id: 'ws_active', status: 'completed',
+          action: { type: 'search', query: 'fixture' } }, 2) : []),
+        ...outputEvents({ type: 'function_call', id: 'fc_active', call_id: 'call_page', name: 'readPage',
+          arguments: '{}', status: 'completed' }, 1, {
+          type: 'function_call', id: 'fc_active', call_id: 'call_page', name: 'readPage', arguments: '',
+        }),
+        { type: 'response.completed', response: {} },
+      ]);
+      const [added, done] = outputEvents({ type: 'message', id: 'msg_reply' }, 0);
+      return responseStream([added, { type: 'response.output_text.delta', item_id: 'msg_reply', delta: '完成' },
+        done, { type: 'response.completed', response: {} }]);
+    });
+
+    let options = { ...openai, webSearch };
+    const transport = createTransport(() => options);
+    const user = { id: 'question', role: 'user', parts: [{ type: 'text', text: '分析网页选区' }] };
+    const history = [{ ...user, id: 'previous' }, { id: 'old-reply', role: 'assistant', parts: [
+      { type: 'reasoning', text: '', providerMetadata: { openai: { itemId: 'rs_old', reasoningEncryptedContent: 'old-secret' } } },
+      { type: 'text', text: '此前的回答' },
+    ] }, user];
+    const send = (messages) => transport.sendMessages({ trigger: 'submit-message', chatId: 'fixture', messages });
+    let latest;
+    for await (const message of readUIMessageStream({ stream: await send(history), terminateOnError: true })) latest = message;
+    const approval = latest.parts.find((part) => part.type === 'tool-readPage');
+    assert.equal(approval.state, 'approval-requested');
+    assert.equal(reads.length, 0);
+    assert.equal(bodies.length, 1);
+    assert.ok(bodies[0].tools.some((tool) => tool.name === 'readPage'));
+
+    const approved = decision !== 'denied';
+    if (decision === 'disabled') options = { ...openai, usePageSelection: false };
+    const parts = latest.parts.map((part) => part === approval
+      ? { ...part, state: 'approval-responded', approval: { ...approval.approval, approved } } : part);
+    for await (const message of readUIMessageStream({ message: latest, stream: await send([...history, { ...latest, parts }]),
+      terminateOnError: true })) latest = message;
+    assert.ok(latest.parts.some((part) => part.type === 'text' && part.text === '完成'));
+    assert.equal(bodies.length, 2);
+    const input = bodies[1].input;
+    if (decision === 'disabled') {
+      assert.equal(reads.length, 0);
+      assert.ok(!input.some((item) => ['function_call', 'function_call_output', 'reasoning'].includes(item.type)));
+      return;
+    }
+    assert.equal(reads.length, approved ? 1 : 0);
+    if (approved) assert.deepEqual(reads[0].target, { tabId: source.id });
+    assert.deepEqual(input.filter((item) => item.type === 'reasoning').map(({ id, encrypted_content }) => [id, encrypted_content]),
+      [['rs_active', 'opaque-reasoning']]);
+    assert.equal(input.some((item) => item.type === 'web_search_call' && item.id === 'ws_active'), webSearch);
+    const toolCall = input.findIndex((item) => item.type === 'function_call' && item.call_id === 'call_page');
+    const toolOutput = input.findIndex((item) => item.type === 'function_call_output' && item.call_id === 'call_page');
+    assert.ok(toolCall > 0 && toolOutput > toolCall);
+    if (approved) assert.match(input[toolOutput].output, /仅在审批后发送的选区/);
+    else assert.doesNotMatch(input[toolOutput].output, /仅在审批后发送的选区/);
+  });
+}

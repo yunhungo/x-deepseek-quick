@@ -4,9 +4,8 @@
  * @author yunhungo
  */
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { serviceTierLabels, serviceTierSchema, thinkingLabels } from '../config';
-import { apiProviders } from '../../api-keys.js';
-import type { DiscoveredModel } from '../../model-catalog.js';
+import { serviceTierLabels, serviceTierSchema, thinkingLabel } from '../config';
+import type { DiscoveredModel } from '@/extension/model-catalog.js';
 import type { Connection, ServiceTier, ThinkingLevel } from '../config';
 import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
 import './ModelMenu.scss';
@@ -34,8 +33,7 @@ export function ModelMenu({ connection, preferred, catalog, levels, effort, canA
   }
   const selectedModel = connection.model;
   const modelLabel = models.find(({ id }) => id === selectedModel)?.label || '选择模型';
-  const labels = apiProviders[connection.provider].preset ? { ...thinkingLabels, off: '快速回答' } : thinkingLabels;
-  const effortLabel = effort === 'off' || levels.length < 2 ? '' : `思考 ${labels[effort]}`;
+  const effortLabel = effort === 'off' || levels.length < 2 ? '' : `思考 ${thinkingLabel(connection.provider, effort)}`;
   const current = [modelLabel, effortLabel, serviceTier === 'priority' ? serviceTierLabels[serviceTier] : ''].filter(Boolean).join('，');
 
   return (
@@ -70,7 +68,7 @@ export function ModelMenu({ connection, preferred, catalog, levels, effort, canA
             }}>
               {levels.map((level) => (
                 <DropdownMenu.RadioItem key={level} value={level} className='model-menu-item'>
-                  <span>{labels[level]}</span>
+                  <span>{thinkingLabel(connection.provider, level)}</span>
                   <DropdownMenu.ItemIndicator><WorkspaceIcon name='check' /></DropdownMenu.ItemIndicator>
                 </DropdownMenu.RadioItem>
               ))}

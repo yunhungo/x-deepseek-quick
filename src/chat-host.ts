@@ -6,8 +6,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http';
 import { createStore, del, entries, getMany, setMany } from 'idb-keyval';
-import { useDesktopHost } from '../extension/chat-host.js';
-import type { ChangeListener, StorageChange } from '../extension/chat-host.js';
+import { useDesktopHost } from '@/extension/chat-host.js';
+import type { ChangeListener, StorageChange } from '@/extension/chat-host.js';
 
 const store = createStore('dsquick-workspace', 'history');
 const channel = new BroadcastChannel('dsquick-workspace-changes');

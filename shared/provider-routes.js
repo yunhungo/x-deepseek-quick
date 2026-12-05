@@ -10,9 +10,11 @@ const privatePath = /(?:^|\/)(?:auth|api|accounts?|oauth2?|sso|callback|log-?in|
 const conversationParams = new Set([
   'chatid', 'conversationid', 'sessionid', 'chat_id', 'conversation_id', 'session_id',
 ]);
+const maxRouteLength = 8192;
 
+// Built-in shared providers use this contract. Desktop-only Google AI Mode has its own route policy.
 export function restorableUrl(provider, value) {
-  if (typeof value !== 'string' || value.length > 8192) return null;
+  if (typeof value !== 'string' || value.length > maxRouteLength) return null;
   let url;
   try {
     url = new URL(value);
@@ -20,15 +22,17 @@ export function restorableUrl(provider, value) {
     return null;
   }
   if (
-    url.protocol !== 'https:' || url.port || url.username || url.password ||
+    url.href.length > maxRouteLength || url.protocol !== 'https:' || url.port || url.username || url.password ||
     !provider.hosts.includes(url.hostname) ||
     url.pathname.includes('%') || privatePath.test(url.pathname)
   ) return null;
 
-  for (const key of new Set(url.searchParams.keys())) {
-    if (!conversationParams.has(key.toLowerCase())) url.searchParams.delete(key);
+  const params = new URLSearchParams();
+  for (const [key, value] of url.searchParams) {
+    if (conversationParams.has(key.toLowerCase())) params.append(key, value);
   }
+  url.search = params.toString();
   if (!/^#\/[a-z\d/_-]+$/i.test(url.hash) || privatePath.test(url.hash.slice(1)))
     url.hash = '';
-  return url.href;
+  return url.href.length <= maxRouteLength ? url.href : null;
 }

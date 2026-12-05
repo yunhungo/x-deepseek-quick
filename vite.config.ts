@@ -5,9 +5,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileCardStyles } from './scripts/file-card-styles.mjs';
-import { defineConfig } from "vite";
+import { sourceAlias } from './scripts/source-alias.mjs';
+import { defineConfig } from 'vite';
 // @ts-expect-error type error without @types/node package
-import process from "node:process";
+import process from 'node:process';
 const chatAssets = [
   ['icons.svg', 'extension/icons.svg'],
   ['icons/32.png', 'src-tauri/icons/32x32.png'],
@@ -16,7 +17,7 @@ const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-
+  resolve: { alias: sourceAlias },
   plugins: [{
     name: 'desktop-chat-assets',
     resolveId(id) { if (id === 'virtual:file-card.css') return '\0' + id; },
@@ -49,14 +50,14 @@ export default defineConfig(() => ({
     host: host || false,
     hmr: host
       ? {
-          protocol: "ws",
+          protocol: 'ws',
           host,
           port: 1421,
         }
       : undefined,
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      ignored: ['**/src-tauri/**'],
     },
   },
 }));

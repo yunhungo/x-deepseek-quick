@@ -4,9 +4,9 @@
  * @author yunhungo
  */
 import { createRoot } from 'react-dom/client';
-import { applyAppearance } from '../appearance.js';
-import { getChat, listChats } from '../api-keys.js';
-import { chatSettingsUrl, legacyChatId } from '../workspace-service.js';
+import { applyAppearance } from '@/extension/appearance.js';
+import { getChat, listChats } from '@/extension/api-keys.js';
+import { chatSettingsUrl, legacyChatId } from '@/extension/workspace-service.js';
 import { getPageSource, getWorkspacePanel } from './page-source';
 import { loadHistory } from './conversation-history';
 import { Workspace } from './Workspace/Workspace';

@@ -3,7 +3,7 @@
  * @description 将现有 AI SDK 会话接入 assistant-ui 运行时和本地历史
  * @author yunhungo
  */
-import { chatStore } from '../../chat-host.js';
+import { chatStore } from '@/extension/chat-host.js';
 import { AssistantRuntimeProvider, useExternalStoreRuntime, CompositeAttachmentAdapter, SimpleImageAttachmentAdapter, SimpleTextAttachmentAdapter } from '@assistant-ui/react';
 import { useChat } from '@ai-sdk/react';
 import * as Popover from '@radix-ui/react-popover';
@@ -14,7 +14,8 @@ import { createTransport } from '../agent';
 import type { WorkspaceMessage } from '../agent';
 import { supportsFastMode, supportsWebSearch, thinkingLevels } from '../config';
 import type { Connection, ServiceTier, ThinkingLevel } from '../config';
-import type { DiscoveredModel } from '../../model-catalog.js';
+import { isThinking, supportsPageSelection } from '../provider-capabilities';
+import type { DiscoveredModel } from '@/extension/model-catalog.js';
 import { saveHistory } from '../conversation-history';
 import type { HistoryRecord } from '../conversation-history';
 import type { Draft } from '../Workspace/Workspace';
@@ -78,10 +79,12 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const effort = levels.includes(chosenEffort) ? chosenEffort : 'off';
   const canAccelerate = supportsFastMode(connection);
   const serviceTier = canAccelerate ? chosenTier : 'auto';
-  const thinking = effort !== 'off' && effort !== 'none';
+  const thinking = isThinking(effort);
+  const canSelectPage = supportsPageSelection(connection.provider, effort);
   const canSearch = supportsWebSearch(connection.provider);
   const webSearch = canSearch && searchEnabled;
-  const currentRequest = { connection, source, effort, serviceTier, webSearch, usePageSelection: selectionEnabled, keyId: profile.id, baseURL: profile.baseURL };
+  const usePageSelection = canSelectPage && selectionEnabled;
+  const currentRequest = { connection, source, effort, serviceTier, webSearch, usePageSelection, keyId: profile.id, baseURL: profile.baseURL };
   const request = useRef(currentRequest);
   useLayoutEffect(() => { request.current = currentRequest; }, [currentRequest]);
   const [transport] = useState(() => createTransport(() => request.current));
@@ -210,9 +213,9 @@ export default function Conversation({ id, entry, connection, preferred, profile
   });
   const selectionAction = source && (
     <button type='button' className={toolbarActions ? 'icon-button workspace-page' : 'conversation-source quiet-control'}
-      aria-label='引用网页选区' aria-pressed={!thinking && selectionEnabled}
-      title={thinking ? '切换到默认或关闭思考后可使用网页选区' : `分析 ${source.host} 中选中的文字`}
-      disabled={locked || thinking} onClick={() => setSelectionEnabled((enabled) => !enabled)}>
+      aria-label='引用网页选区' aria-pressed={usePageSelection}
+      title={canSelectPage ? `分析 ${source.host} 中选中的文字` : '切换到默认或关闭思考后可使用网页选区'}
+      disabled={locked || !canSelectPage} onClick={() => setSelectionEnabled((enabled) => !enabled)}>
       <WorkspaceIcon name='quote' />{!toolbarActions && <span>网页选区</span>}
     </button>
   );
@@ -271,7 +274,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
             initialDraft={initialDraft} onDraftChange={onDraftChange}
             onModelChange={onModelChange} onEffortChange={(level) => {
               setEffort(level);
-              if (level !== 'off' && level !== 'none') setSelectionEnabled(false);
+              if (!supportsPageSelection(connection.provider, level)) setSelectionEnabled(false);
             }} />
       }>
             {pageTools.map((part) => <ToolActivity key={part.toolCallId} part={part} source={source} canRespond={!running && !saving}

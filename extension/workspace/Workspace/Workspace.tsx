@@ -3,11 +3,11 @@
  * @description 为工作台组织会话历史、当前模型和 API 凭据
  * @author yunhungo
  */
-import { watchStorage } from '../../chat-host.js';
+import { watchStorage } from '@/extension/chat-host.js';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { Connection } from '../config';
-import { apiProviders, getChat, watchChats } from '../../api-keys.js';
-import { legacyChatId } from '../../workspace-service.js';
+import { apiProviders, getChat, watchChats } from '@/extension/api-keys.js';
+import { legacyChatId } from '@/extension/workspace-service.js';
 import { historyPrefix, parseHistory, removeHistory } from '../conversation-history';
 import type { HistoryRecord } from '../conversation-history';
 import type { PageSource } from '../page-source';

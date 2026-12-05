@@ -3,7 +3,7 @@
  * @description 在当前 API 聊天内按住快捷键预览历史会话，松手或点击确认
  * @author yunhungo
  */
-import { nativeHistoryModifiers } from '../../chat-host.js';
+import { nativeHistoryModifiers } from '@/extension/chat-host.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './HistorySwitcher.scss';

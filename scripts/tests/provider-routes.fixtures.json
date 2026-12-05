@@ -1,0 +1,16 @@
+[
+  { "provider": "deepseek", "input": "https://chat.deepseek.com/a/chat/s/123?utm_source=test&sessionId=42", "expected": "https://chat.deepseek.com/a/chat/s/123?sessionId=42" },
+  { "provider": "doubao", "input": "https://WWW.DOUBAO.COM:443/chat/abc?CHATID=a%20b&chatId=one&chatId=two&token=private#/chat/b", "expected": "https://www.doubao.com/chat/abc?CHATID=a+b&chatId=one&chatId=two#/chat/b" },
+  { "provider": "doubao", "input": "https://www.doubao.com/chat?session_id&conversation_id=%7e%2f#", "expected": "https://www.doubao.com/chat?session_id=&conversation_id=%7E%2F" },
+  { "provider": "doubao", "input": "https://www.doubao.com/chat?#/", "expected": "https://www.doubao.com/chat" },
+  { "provider": "doubao", "input": "https://www.doubao.com/chat#/account/settings", "expected": "https://www.doubao.com/chat" },
+  { "provider": "doubao", "input": "https://www.doubao.com/chat#/chat/with%20escape", "expected": "https://www.doubao.com/chat" },
+  { "provider": "doubao", "input": "https://www.doubao.com/chat/%61bc", "expected": null },
+  { "provider": "doubao", "input": "https://www.doubao.com/chat/Sign-In", "expected": null },
+  { "provider": "doubao", "input": "https://www.doubao.com/api/v1", "expected": null },
+  { "provider": "doubao", "input": "https://user:pass@www.doubao.com/chat", "expected": null },
+  { "provider": "doubao", "input": "https://www.doubao.com:8443/chat", "expected": null },
+  { "provider": "doubao", "input": "http://www.doubao.com/chat", "expected": null },
+  { "provider": "deepseek", "input": "https://www.doubao.com/chat", "expected": null },
+  { "provider": "doubao", "input": "https://www.doubao.com.example.com/chat", "expected": null }
+]

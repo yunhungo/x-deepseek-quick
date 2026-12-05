@@ -3,7 +3,7 @@
  * @description 绑定工作台来源标签页并限制 Agent 只能读取其选区
  * @author yunhungo
  */
-import { readPageSelection } from '../page-selection.js';
+import { readPageSelection } from '@/extension/page-selection.js';
 
 export type PageSource = { id: number; url: string; host: string };
 
