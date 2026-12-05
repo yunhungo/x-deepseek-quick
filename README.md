@@ -34,7 +34,7 @@ npm run tauri build -- --bundles app
 
 macOS 成果为 `src-tauri/target/release/bundle/macos/DSQuick.app`。其他系统运行 `npm run tauri build`，在 `src-tauri/target/release/bundle/` 获取对应安装包。桌面库仅生成 `rlib`，不生成移动端库。
 
-桌面版沿用已有的 Google AI、千问、Qwen 和 ChatGPT 官网入口。在「服务设置」中，点击快捷键可在原位置录入，检测通过后自动保存。按 Esc 或点击别处可退出录入，录入框右侧的 ⋯ 提供手动选择。点击快捷键右侧的 × 可取消绑定。macOS 的设置窗口使用原生背景模糊，默认用 Ctrl+M 切换服务。Command+Space 可用时，按一次唤回主窗口，再按一次隐藏。Command+W 隐藏主窗口，Command+Q 退出 App。
+桌面版也支持 Google AI Mode、Gemini、千问、Qwen 和 ChatGPT 官网入口。在「服务设置」中，点击快捷键可在原位置录入，检测通过后自动保存。按 Esc 或点击别处可退出录入，录入框右侧的 ⋯ 提供手动选择。点击快捷键右侧的 × 可取消绑定。macOS 的设置窗口使用原生背景模糊，默认用 Ctrl+M 切换服务。Command+Space 可用时，按一次唤回主窗口，再按一次隐藏。Command+W 隐藏主窗口，Command+Q 退出 App。
 
 macOS 隐藏原生标题栏与交通灯，顶部空白可拖动；按钮和输入控件优先接收点击。整个窗口采用 20px 圆角，最小尺寸为 420 × 480。窗口大小和位置自动保存。
 
@@ -67,6 +67,8 @@ npm run tauri bundle -- --bundles app
 
 官网 DOM 并非公开接口，不能保证未来任意版本自动兼容。更新适配器时先跑契约测试，再实看宽/窄窗口、长短用户消息、代码卡片、输入框、侧栏、对话框和深浅主题；未知布局优先保留可用性。
 
+Gemini 从「服务」菜单在顶层 WebView 打开。顶部空白可拖动，点击控件和操作弹层仍由网页处理。开启磨砂时，只按 Gemini 自己的深浅配色调整 `body` 底色，保留输入框、消息、侧栏和弹层的官网样式。关闭磨砂或启用减少透明度后恢复官网底色。
+
 ## 本机配置与登录状态
 
 首次启动从 `src-tauri/launcher.json` 创建本机配置。macOS 位于 `~/Library/Application Support/app.deepseekglass.launcher/launcher.json`；Linux 位于 `~/.config/app.deepseekglass.launcher/launcher.json`；Windows 位于对应应用配置目录。也可用 `DEEPSEEK_GLASS_CONFIG` 指定本机配置文件，修改后重启。
@@ -76,6 +78,8 @@ npm run tauri bundle -- --bundles app
 WebView 明确关闭无痕模式，使用系统持久化网站数据存储。Cookie、Local Storage 与登录状态由 WebKit/WebView 在本机管理，不导出到源码或配置。保留原应用标识 `app.deepseekglass.launcher`，改名不会主动隔离原有登录数据；会话期限、退出登录和远端撤销仍由 DeepSeek 控制。窗口状态与本机配置、网站数据都不应进入 Git。
 
 服务目录中的受支持官网仅获主窗口拖动权限。登录弹窗允许在 WebView 内完成，文件拖放交给官网上传控件。
+
+Gemini 的 Google 登录链接和弹窗留在 WebView，其他站外链接由默认浏览器打开。恢复范围为 Gemini 的 `/app`、`/app/<对话 ID>` 及带 `/u/<账号序号>` 的对应路径，查询参数和片段一律丢弃。Google 可能拒绝在嵌入式浏览器中完成某些账号验证，遇到此类限制可以从「服务」菜单用默认浏览器打开 Gemini。[Google 账号的受支持浏览器](https://support.google.com/accounts/answer/7675428?hl=zh-Hans)
 
 ## 图标
 
@@ -119,6 +123,10 @@ DeepSeek 面板会显示加载状态，官网聊天就绪后自动添加待传�
 从面板左上角选择服务，也可用 Ctrl+M 在当前悬浮窗或侧栏中央选择服务。第一次按 M 高亮上一次打开的服务，按住 Ctrl 再按 M 沿列表顺序继续选择，松开 Ctrl 确认。DeepSeek 和豆包直接加载在悬浮窗或固定侧栏中。豆包工具栏提供官网入口，遇到登录或加载问题时可以从这里打开顶层官网。DeepSeek、豆包和自定义 API 聊天都支持添加网页内容。Chrome 会为豆包附件读取请求豆包聊天页的站点访问权限。
 
 豆包官网按钮按来源网页复用独立标签页。开启扩展设置中的官网链接恢复后，关闭豆包标签页也可恢复其最近会话链接。
+
+Gemini 官网仅在桌面版提供。2026-12-05 用 Chrome 158 测试，`gemini.google.com/app` 顶层返回 `200` 和 `X-Frame-Options: DENY`，嵌套悬浮窗和 Chrome 原生侧栏都因该响应头报 `ERR_BLOCKED_BY_RESPONSE`。官网「登录」以顶层方式前往 `accounts.google.com/ServiceLogin`，随后进入 `/v3/signin/identifier`。顶层登录页也返回 `X-Frame-Options: DENY`，在测试扩展的子框架中请求 `ServiceLogin` 则收到 `401`。这两个顶层页面的 CSP 均未发现 `frame-ancestors`，实际拒绝由 `X-Frame-Options` 触发。
+
+Gemini 的访客响应设置了 `Secure; HttpOnly; SameSite=None` 的 `NID` 和 `COMPASS`。Google 登录页设置了 `Secure; HttpOnly` 的 `__Host-GAPS`，本次响应未显式声明 `SameSite`。这些响应不足以证明账号会话能在不同嵌入上下文共享。悬浮窗和侧栏还受 Chrome 的存储分区、第三方 Cookie 策略与站点授权条件约束。顶层官网的附件菜单会显示原生文件控件，嵌入被拒后扩展无法访问其 DOM 或组织登录后的附件流程。因此扩展保留 DeepSeek、豆包官网入口，Gemini API 仍可通过独立工作台使用。[Chrome 扩展的 Cookie 与存储机制](https://developer.chrome.com/docs/extensions/develop/concepts/storage-and-cookies) · [Gemini 官网附件说明](https://support.google.com/gemini/answer/14903178)
 
 ### 聊天工作台
 

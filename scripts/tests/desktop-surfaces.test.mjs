@@ -13,7 +13,7 @@ const providers = (await Promise.all(['shared/providers.json', 'src-tauri/deskto
   JSON.parse(await readFile(new URL('../../' + file, import.meta.url), 'utf8'))))).flat();
 const desktop = JSON.parse(await readFile(new URL('../../src-tauri/capabilities/default.json', import.meta.url), 'utf8'));
 
-function desktopPage(host) {
+function desktopPage(host, port = '') {
   const listeners = {};
   const calls = [];
   let selection = 'None';
@@ -31,16 +31,17 @@ function desktopPage(host) {
   window.top = window;
   vm.runInNewContext(adapter, {
     window,
-    location: { hostname: host, protocol: 'https:' },
+    location: { hostname: host, protocol: 'https:', port },
     document: { readyState: 'loading', addEventListener() {} },
   });
   return {
     calls,
     select() { selection = 'Range'; },
-    click({ y = 10, control = false, trusted = true, button = 0 } = {}) {
+    click({ y = 10, control = false, dialog = false, trusted = true, button = 0 } = {}) {
       let prevented = false;
       listeners.mousedown?.({
-        isTrusted: trusted, button, clientY: y, target: { closest: () => control },
+        isTrusted: trusted, button, clientY: y,
+        target: { closest: (selector) => control || (dialog && selector.includes('[role="dialog"]')) },
         preventDefault() { prevented = true; },
       });
       return prevented;
@@ -70,14 +71,28 @@ test('all catalog providers support dragging, and external origins do not', () =
   assert.equal(desktopPage('chatgpt.com.example.org').click(), false);
 });
 
+test('Gemini drags from the title area without grabbing controls or dialogs', () => {
+  const page = desktopPage('gemini.google.com');
+  assert.equal(page.click({ y: 26 }), true);
+  assert.equal(page.click({ y: 28 }), false);
+  assert.equal(page.click({ control: true }), false);
+  assert.equal(page.click({ dialog: true }), false);
+  assert.deepEqual(page.calls, [['plugin:window|start_dragging', 'main']]);
+  assert.equal(desktopPage('gemini.google.com', '8443').click(), false);
+  assert.ok(!desktop.remote.urls.includes('https://accounts.google.com/*'));
+});
+
 function deferredSurface({ hostname, pathname = '/', search = '', glass = true, reduced = false, canvas = 'rgb(32, 33, 36)' }) {
   let domReady;
   let style;
+  let refresh;
+  const listeners = new Map();
+  const location = { hostname, protocol: 'https:', pathname, search };
   const markers = new Set();
   const properties = new Map();
   const window = {
     __DEEPSEEK_GLASS__: { enabled: glass },
-    addEventListener() {},
+    addEventListener(event, callback) { listeners.set(event, callback); },
   };
   window.top = window;
   const document = {
@@ -95,15 +110,21 @@ function deferredSurface({ hostname, pathname = '/', search = '', glass = true, 
   vm.runInNewContext(adapter, {
     window,
     document,
-    location: { hostname, protocol: 'https:', pathname, search },
+    location,
     URLSearchParams,
     matchMedia: (query) => ({ matches: reduced && query.includes('reduced-transparency'), addEventListener() {} }),
+    requestAnimationFrame(callback) { refresh = callback; return 1; },
     getComputedStyle: () => ({ backgroundColor: canvas }),
     MutationObserver: class { observe() {} },
   });
   return {
     markers, properties,
     get style() { return style; },
+    navigate(path) {
+      location.pathname = path;
+      listeners.get('popstate')();
+      refresh();
+    },
     ready() {
       document.body = { children: [] };
       document.documentElement = {
@@ -112,9 +133,10 @@ function deferredSurface({ hostname, pathname = '/', search = '', glass = true, 
         setAttribute: (name) => markers.add(name),
         toggleAttribute(name, active) {
           if (active) markers.add(name);
+          else markers.delete(name);
         },
       };
-      domReady();
+      domReady?.();
     },
   };
 }
@@ -153,7 +175,7 @@ test('Google exposes the glass with a tint from the actual site palette', () => 
     chat.ready();
     assert.ok(chat.markers.has('data-dsq-google-ai'));
     assert.ok(chat.markers.has('data-dsq-provider-glass'));
-    assert.equal(chat.properties.get('--dsq-google-tint'), canvas.replace('rgb(', 'rgba(').replace(')', ', 0.72)'));
+    assert.equal(chat.properties.get('--dsq-site-tint'), canvas.replace('rgb(', 'rgba(').replace(')', ', 0.72)'));
   }
 });
 
@@ -162,5 +184,37 @@ test('Google preserves the original page if transparency is reduced or the canva
     const chat = deferredSurface({ hostname: 'www.google.com', pathname: '/aimode', ...options });
     chat.ready();
     assert.deepEqual([...chat.markers], ['data-dsq-google-ai']);
+  }
+});
+
+test('Gemini tints only the page canvas with its own light or dark color', () => {
+  for (const [path, canvas, tint] of [
+    ['/app', 'rgb(250, 249, 249)', 'rgba(250, 249, 249, 0.72)'],
+    ['/u/1/app/ab0123456789cdef', 'rgb(0, 0, 0)', 'rgba(0, 0, 0, 0.72)'],
+  ]) {
+    const page = deferredSurface({ hostname: 'gemini.google.com', pathname: path, canvas });
+    page.ready();
+    assert.deepEqual([...page.markers], ['data-dsq-provider-glass']);
+    assert.equal(page.properties.get('--dsq-site-tint'), tint);
+    assert.match(page.style, /html\[data-dsq-provider-glass\] :is\(body\)\{\s*background-color:transparent!important;\s*\}/);
+    assert.doesNotMatch(page.style, /data-dsq-provider-shell|data-dsq-google-ai|background-image/);
+    page.navigate('/share/ab0123456789');
+    assert.equal(page.markers.size, 0);
+    page.navigate('/app');
+    assert.ok(page.markers.has('data-dsq-provider-glass'));
+  }
+});
+
+test('Gemini preserves the page without glass on login, reduced transparency or unknown colors', () => {
+  for (const options of [
+    { hostname: 'accounts.google.com', pathname: '/v3/signin/identifier' },
+    { pathname: '/oauth/callback' },
+    { glass: false },
+    { reduced: true },
+    { canvas: 'rgba(0, 0, 0, 0)' },
+  ]) {
+    const page = deferredSurface({ hostname: 'gemini.google.com', pathname: '/app', ...options });
+    page.ready();
+    assert.equal(page.markers.size, 0);
   }
 });

@@ -8,24 +8,27 @@
   const host = location.hostname;
   const deepSeek = host === 'chat.deepseek.com';
   const google = ['www.google.com', 'google.com', 'www.google.com.hk', 'www.google.com.sg'].includes(host);
+  const gemini = host === 'gemini.google.com' && !location.port;
   const chatGpt = host === 'chatgpt.com' || host === 'www.chatgpt.com';
   const qwen = ['www.qianwen.com', 'qianwen.com', 'chat.qwen.ai'].includes(host);
   const doubao = host === 'www.doubao.com' || host === 'doubao.com';
-  if (!deepSeek && !google && !chatGpt && !qwen && !doubao) return;
+  if (!deepSeek && !google && !gemini && !chatGpt && !qwen && !doubao) return;
 
   const isChatPage = () => {
     if (google) return ['/ai', '/aimode'].includes(location.pathname) ||
       (location.pathname === '/search' && new URLSearchParams(location.search).get('udm') === '50');
+    if (gemini) return /^\/(?:u\/\d+\/)?app(?:\/[a-fA-F0-9]{16})?$/.test(location.pathname);
     if (doubao) return /^\/chat(?:\/|$)/.test(location.pathname);
     return !/^\/(?:auth|login|sign-in|sign-up|oauth|account)(?:\/|$)/.test(location.pathname);
   };
   const control = 'a, button, input, textarea, select, label, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [contenteditable], [tabindex]:not([tabindex="-1"])';
   const protectedSurface = 'form, dialog, [popover], [role="dialog"], [role="menu"], [aria-modal="true"], [data-message-author-role], [contenteditable]';
+  const dragExclusions = gemini ? `${control}, ${protectedSurface}` : control;
   const dragHeight = google ? 16 : 28;
   window.addEventListener('mousedown', (event) => {
     if (!event.isTrusted || event.defaultPrevented || event.button !== 0 ||
         event.clientY < 0 || event.clientY >= dragHeight ||
-        event.target.closest?.(control) || window.getSelection()?.type === 'Range') return;
+        event.target.closest?.(dragExclusions) || window.getSelection()?.type === 'Range') return;
     const invoke = window.__TAURI_INTERNALS__?.invoke;
     if (!invoke) return;
     event.preventDefault();
@@ -34,17 +37,19 @@
 
   const config = window.__DEEPSEEK_GLASS__;
   if (deepSeek) return;
-  if (!google && !(config?.enabled === true && !matchMedia('(prefers-reduced-transparency: reduce)').matches)) return;
+  const siteCanvas = google || gemini;
+  if (!google && config?.enabled !== true) return;
+  if (!siteCanvas && matchMedia('(prefers-reduced-transparency: reduce)').matches) return;
 
   const shellMarker = 'data-dsq-provider-shell';
   let watched = new Set();
   let softened = new Set();
   let frame;
-  let googleRoute;
+  let canvasRoute;
   const selectors = chatGpt
     ? '#root, #thread, #main, main, #page-header, [data-testid="conversation-panel"]'
     : '#app, #root, #app-root, main, [role="main"], #chat-container';
-  const backgrounds = ['body', `[${shellMarker}]`];
+  const backgrounds = gemini ? ['body'] : ['body', `[${shellMarker}]`];
   if (google) {
     backgrounds.push('#main', '#cnt', '#cnt [jsname="NlVIob"]', '#cnt .WzWwpc',
       '#cnt .WzWwpc :is(.I6JwNc, .KuLlC, .OkHxFe.oJ8Mnb, .y4VEUd)', '#cnt .y4VEUd .Zze5V');
@@ -81,12 +86,14 @@
   }
 
   // Read the site's painted canvas before clearing any layers. Its theme can differ from macOS.
-  function refreshGoogleCanvas(root, active) {
+  function refreshSiteCanvas(root, active) {
     root.removeAttribute('data-dsq-provider-glass');
     watched.clear();
     if (!active || !config?.enabled || matchMedia('(prefers-reduced-transparency: reduce)').matches) return;
-    const canvas = document.querySelector('#cnt .y4VEUd') || document.querySelector('#cnt .WzWwpc') ||
-      document.querySelector('#cnt') || document.body;
+    const canvas = google
+      ? document.querySelector('#cnt .y4VEUd') || document.querySelector('#cnt .WzWwpc') ||
+        document.querySelector('#cnt') || document.body
+      : document.body;
     let tint;
     for (let node = canvas; node; node = node.parentElement) {
       watched.add(node);
@@ -99,7 +106,7 @@
       }
     }
     if (!tint) return;
-    if (root.style.getPropertyValue('--dsq-google-tint') !== tint) root.style.setProperty('--dsq-google-tint', tint);
+    if (root.style.getPropertyValue('--dsq-site-tint') !== tint) root.style.setProperty('--dsq-site-tint', tint);
     root.setAttribute('data-dsq-provider-glass', '');
   }
 
@@ -107,10 +114,10 @@
     frame = undefined;
     const active = isChatPage();
     const root = document.documentElement;
-    if (google) {
-      googleRoute = location.href;
-      root.toggleAttribute('data-dsq-google-ai', active);
-      refreshGoogleCanvas(root, active);
+    if (siteCanvas) {
+      canvasRoute = location.href;
+      if (google) root.toggleAttribute('data-dsq-google-ai', active);
+      refreshSiteCanvas(root, active);
       return;
     }
     root.toggleAttribute('data-dsq-provider-glass', active);
@@ -163,8 +170,8 @@
         margin-block-start:var(--dsq-google-rail-start)!important;
       }
     ` : '';
-    const tintRules = google ? `
-      html[data-dsq-provider-glass]{background:var(--dsq-google-tint)!important}
+    const tintRules = siteCanvas ? `
+      html[data-dsq-provider-glass]{background:var(--dsq-site-tint)!important}
     ` : `
       html[data-dsq-provider-glass]{--dsq-provider-tint:#ffffff96;background:var(--dsq-provider-tint)!important}
       html[data-dsq-provider-glass]:is(.dark,[data-theme="dark"],[data-theme-actual="dark"]){--dsq-provider-tint:#161616ad}
@@ -174,17 +181,17 @@
     `;
     style.textContent = googleLayout + tintRules + `
       html[data-dsq-provider-glass] :is(${backgrounds.join(', ')}){
-        background-color:transparent!important;background-image:none!important;
+        background-color:transparent!important;${gemini ? '' : 'background-image:none!important;'}
       }
     `;
     (document.head || document.documentElement).append(style);
     const observer = new MutationObserver((records) => {
-      const routeChanged = google && location.href !== googleRoute;
-      if (routeChanged || records.some(({ target }) => watched.has(target) || (google && document.head.contains(target)))) {
+      const routeChanged = siteCanvas && location.href !== canvasRoute;
+      if (routeChanged || records.some(({ target }) => watched.has(target) || (siteCanvas && document.head.contains(target)))) {
         schedule();
       }
     });
-    if (google) {
+    if (siteCanvas) {
       observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true,
         attributeFilter: ['class', 'style', 'data-theme', 'data-darkmode', 'color-scheme'] });
       for (const query of ['(prefers-color-scheme: dark)', '(prefers-reduced-transparency: reduce)']) {

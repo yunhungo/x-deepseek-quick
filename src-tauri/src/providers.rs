@@ -61,6 +61,14 @@ impl Provider {
         {
             return None;
         }
+        if self.id == "gemini" {
+            if !gemini_app_path(url.path()) {
+                return None;
+            }
+            url.set_query(None);
+            url.set_fragment(None);
+            return Some(url);
+        }
         // The extension catalog only uses the shared conversation query policy.
         let keep_param = if self.id == "google-ai" {
             if !google_ai_path(&url) {
@@ -110,6 +118,24 @@ fn google_ai_path(url: &Url) -> bool {
 
 fn google_ai_param(key: &str) -> bool {
     matches!(key, "udm" | "q" | "aep" | "ntc" | "mtid" | "mstk")
+}
+
+fn gemini_app_path(path: &str) -> bool {
+    let path = if let Some(account_path) = path.strip_prefix("/u/") {
+        let Some((account, app)) = account_path.split_once('/') else {
+            return false;
+        };
+        if account.is_empty() || !account.bytes().all(|byte| byte.is_ascii_digit()) {
+            return false;
+        }
+        app
+    } else {
+        path.strip_prefix('/').unwrap_or(path)
+    };
+    path == "app"
+        || path
+            .strip_prefix("app/")
+            .is_some_and(|id| id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 fn private_path(path: &str) -> bool {
@@ -501,7 +527,8 @@ mod tests {
                 "qwen-global",
                 "deepseek",
                 "qwen-cn",
-                "google-ai"
+                "google-ai",
+                "gemini"
             ]
         );
     }
@@ -632,6 +659,53 @@ mod tests {
             assert_eq!(
                 restore(&format!("{base}{path}")),
                 expected.map(|path| format!("{base}{path}"))
+            );
+        }
+    }
+
+    #[test]
+    fn gemini_restores_only_app_routes_without_query_or_fragment() {
+        let provider = get("gemini").unwrap();
+        assert_eq!(provider.home().as_str(), "https://gemini.google.com/app");
+        for (input, expected) in [
+            ("/app?hl=zh-CN&utm_source=web", Some("/app")),
+            (
+                "/app/ab0123456789cdef?utm_source=web&chatId=other&access_token=secret#/oauth",
+                Some("/app/ab0123456789cdef"),
+            ),
+            (
+                "/u/1/app/ab0123456789cdef?authuser=0&continue=external#/settings",
+                Some("/u/1/app/ab0123456789cdef"),
+            ),
+            ("/u/0/app", Some("/u/0/app")),
+            ("/u/x/app/ab0123456789cdef", None),
+            ("//app", None),
+            ("/app/ab0123456789cdef/other", None),
+            ("/app/%61b0123456789cdef", None),
+            ("/app/oauth", None),
+            ("/app/abcdef", None),
+            ("/share/abc123", None),
+            ("/gem/abc123", None),
+            ("/oauth/callback?code=secret", None),
+        ] {
+            let base = "https://gemini.google.com";
+            let url = Url::parse(&format!("{base}{input}")).unwrap();
+            assert_eq!(
+                provider.restorable(url).map(String::from),
+                expected.map(|path| format!("{base}{path}")),
+                "{input}"
+            );
+        }
+        for href in [
+            "https://accounts.google.com/v3/signin/identifier",
+            "https://gemini.google.com.example.org/app",
+            "https://gemini.google.com:8443/app",
+            "https://user@gemini.google.com/app",
+            "http://gemini.google.com/app",
+        ] {
+            assert!(
+                provider.restorable(Url::parse(href).unwrap()).is_none(),
+                "{href}"
             );
         }
     }

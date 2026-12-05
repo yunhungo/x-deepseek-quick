@@ -147,4 +147,36 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn gemini_keeps_google_sign_in_embedded_and_opens_external_links_in_the_browser() {
+        let links = DesktopLinks::new(&Url::parse("https://chat.deepseek.com/").unwrap());
+        for href in [
+            "https://gemini.google.com/app/ab0123456789cdef",
+            "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgemini.google.com%2Fapp",
+            "https://accounts.google.com/v3/signin/identifier",
+            "https://accounts.google.com/AccountChooser",
+        ] {
+            assert!(
+                matches!(
+                    links.popup(&Url::parse(href).unwrap(), "gemini"),
+                    NewWindowResponse::Allow
+                ),
+                "{href}"
+            );
+        }
+        for href in [
+            "https://support.google.com/gemini/answer/13275745",
+            "https://www.google.com/url?q=https%3A%2F%2Fexample.com",
+            "https://example.com/article",
+            "https://accounts.google.com.example.com/signin",
+            "https://accounts.google.com:8443/ServiceLogin",
+            "http://accounts.google.com/ServiceLogin",
+        ] {
+            assert!(
+                links.opens_in_browser(&Url::parse(href).unwrap(), "gemini"),
+                "{href}"
+            );
+        }
+    }
 }

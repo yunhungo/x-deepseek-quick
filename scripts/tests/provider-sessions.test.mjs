@@ -51,6 +51,7 @@ test('an official chat tab keeps its URL per provider and source even after clos
   tabs.delete(100);
   calls.removed(100);
   await assert.rejects(sessions.open(4, 'qwen-cn'), /无效的服务/);
+  await assert.rejects(sessions.open(4, 'gemini'), /无效的服务/);
   await sessions.open(9, 'doubao');
   await sessions.open(4, 'doubao');
   assert.deepEqual(visits.slice(-2), [
@@ -81,6 +82,9 @@ test('the extension catalog contains exactly the two independently embedded prov
     "'self'",
     ...providers.map(({ home }) => new URL(home).origin),
   ]);
+  const explicitOrigins = [...manifest.host_permissions, ...manifest.optional_host_permissions,
+    ...manifest.content_scripts.flatMap(({ matches }) => matches)];
+  assert.ok(!explicitOrigins.some((origin) => /^https:\/\/(gemini|accounts)\.google\.com\//.test(origin)));
   const accessible = manifest.web_accessible_resources.flatMap(({ resources }) => resources);
   assert.ok(accessible.includes('workspace.html'));
   assert.ok(!accessible.some((resource) => resource.startsWith('workspace-assets/')));

@@ -41,5 +41,14 @@
       "chatgpt.com",
       "www.chatgpt.com"
     ]
+  },
+  {
+    "id": "gemini",
+    "name": "Gemini",
+    "icon": "gemini",
+    "home": "https://gemini.google.com/app",
+    "hosts": [
+      "gemini.google.com"
+    ]
   }
 ]
