@@ -176,7 +176,6 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
 
     let prelude = settings.prelude_script();
     let links = desktop_links::DesktopLinks::new(&Url::parse(&settings.chat_url)?);
-    let links_script = links.script()?;
     let link_app = app.clone();
     let script_path = if cfg!(debug_assertions) {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/glass.js")
@@ -185,7 +184,10 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
             .resolve("scripts/glass.js", tauri::path::BaseDirectory::Resource)?
     };
     let glass_script = std::fs::read_to_string(script_path)?;
-    let window_builder = WebviewWindowBuilder::from_config(app, &window_cfg)?;
+    let window_builder = WebviewWindowBuilder::from_config(app, &window_cfg)?
+        .initialization_script(prelude)
+        .initialization_script(glass_script)
+        .initialization_script(include_str!("../scripts/desktop-surfaces.js"));
     #[cfg(target_os = "macos")]
     let window_builder = {
         use objc2::MainThreadMarker;
@@ -199,13 +201,17 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
         let configuration = unsafe { WKWebViewConfiguration::new(main_thread) };
         let application_name = NSString::from_str(&webkit_user_agent_suffix());
         unsafe { configuration.setApplicationNameForUserAgent(Some(&application_name)) };
-        window_builder.with_webview_configuration(configuration)
+        let window_builder = window_builder.with_webview_configuration(configuration.clone());
+        if objc2::available!(macos = 11) {
+            links.install_macos_handler(&configuration, providers::workspace_url(app)?)?;
+            window_builder
+        } else {
+            window_builder.initialization_script(links.script(None)?)
+        }
     };
+    #[cfg(not(target_os = "macos"))]
+    let window_builder = window_builder.initialization_script(links.script(None)?);
     let window = window_builder
-        .initialization_script(prelude)
-        .initialization_script(glass_script)
-        .initialization_script(include_str!("../scripts/desktop-surfaces.js"))
-        .initialization_script(links_script)
         .on_navigation(move |url| {
             let sessions = navigation_app.state::<providers::Sessions>();
             let active = sessions.active();

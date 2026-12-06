@@ -9,6 +9,9 @@ use url::Url;
 
 use crate::providers::PROVIDERS;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 const SIGN_IN_HOSTS: &[&str] = &[
     "accounts.google.com",
     "appleid.apple.com",
@@ -20,6 +23,7 @@ const SIGN_IN_HOSTS: &[&str] = &[
     "open.weixin.qq.com",
 ];
 
+#[derive(Clone)]
 pub(crate) struct DesktopLinks {
     sites: BTreeMap<&'static str, Vec<String>>,
 }
@@ -45,13 +49,35 @@ impl DesktopLinks {
         Self { sites }
     }
 
-    pub(crate) fn script(&self) -> Result<String, serde_json::Error> {
+    pub(crate) fn script(&self, workspace: Option<&Url>) -> Result<String, serde_json::Error> {
         let sites = serde_json::to_string(&self.sites)?;
         let sign_in = serde_json::to_string(SIGN_IN_HOSTS)?;
+        let workspace = serde_json::to_string(&workspace.map(Url::as_str))?;
         Ok(format!(
-            "{}({sites}, {sign_in});",
+            "{}({sites}, {sign_in}, {workspace});",
             include_str!("../scripts/desktop-links.js").trim_end()
         ))
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn clicked_external_url(&self, mut source: Url, workspace: &Url, target: &str) -> Option<Url> {
+        source.set_query(None);
+        source.set_fragment(None);
+        let active = if &source == workspace {
+            // The local workspace has no same-site or embedded sign-in exceptions.
+            ""
+        } else if source.scheme() == "https" {
+            let origin = source.origin().ascii_serialization();
+            *self
+                .sites
+                .iter()
+                .find(|(_, origins)| origins.contains(&origin))?
+                .0
+        } else {
+            return None;
+        };
+        let url = Url::parse(target).ok()?;
+        self.opens_in_browser(&url, active).then_some(url)
     }
 
     fn opens_in_browser(&self, url: &Url, active: &str) -> bool {
@@ -76,15 +102,19 @@ impl DesktopLinks {
 
     pub(crate) fn popup(&self, url: &Url, active: &str) -> NewWindowResponse<Wry> {
         if self.opens_in_browser(url, active) {
-            if open::that_detached(url.as_str()).is_err() {
-                eprintln!("DSQuick: 无法打开默认浏览器");
-            }
+            open_in_foreground(url);
             NewWindowResponse::Deny
         } else if crate::navigation_allowed(url) {
             NewWindowResponse::Allow
         } else {
             NewWindowResponse::Deny
         }
+    }
+}
+
+fn open_in_foreground(url: &Url) {
+    if open::that_detached(url.as_str()).is_err() {
+        eprintln!("DSQuick: 无法打开默认浏览器");
     }
 }
 
@@ -95,6 +125,75 @@ fn is_secure_origin(url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn click_requests_accept_supported_site_and_workspace_links() {
+        let links = DesktopLinks::new(&Url::parse("https://chat.deepseek.com/").unwrap());
+        let target = "https://example.com/reference";
+        let workspace = Url::parse("tauri://localhost/workspace.html").unwrap();
+        for source in PROVIDERS
+            .iter()
+            .map(|provider| provider.home())
+            .chain([Url::parse("tauri://localhost/workspace.html?chat=example#reference").unwrap()])
+        {
+            assert_eq!(
+                links.clicked_external_url(source.clone(), &workspace, target),
+                Some(Url::parse(target).unwrap()),
+                "{source}"
+            );
+        }
+        let redirect = "https://www.google.com/url?q=https%3A%2F%2Fexample.com";
+        assert!(
+            links
+                .clicked_external_url(
+                    Url::parse("https://www.google.com/search?udm=50").unwrap(),
+                    &workspace,
+                    redirect,
+                )
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn click_requests_enforce_source_and_popup_policy() {
+        let links = DesktopLinks::new(&Url::parse("https://chat.deepseek.com/").unwrap());
+        let workspace = Url::parse("tauri://localhost/workspace.html").unwrap();
+        for source in [
+            "https://chatgpt.com.example.com/",
+            "https://accounts.google.com/",
+            "http://chatgpt.com/",
+            "tauri://other/workspace.html",
+            "tauri://localhost/index.html",
+        ] {
+            assert!(
+                links
+                    .clicked_external_url(
+                        Url::parse(source).unwrap(),
+                        &workspace,
+                        "https://example.com/",
+                    )
+                    .is_none(),
+                "{source}"
+            );
+        }
+        let source = Url::parse("https://gemini.google.com/app").unwrap();
+        for target in [
+            "https://gemini.google.com/app/example",
+            "https://accounts.google.com/ServiceLogin",
+            "file:///tmp/file",
+            "javascript:void(0)",
+            "about:blank",
+            "blob:https://gemini.google.com/example",
+            "/relative",
+        ] {
+            assert!(
+                links
+                    .clicked_external_url(source.clone(), &workspace, target)
+                    .is_none(),
+                "{target}"
+            );
+        }
+    }
 
     #[test]
     fn sends_external_links_and_search_redirects_to_the_browser() {

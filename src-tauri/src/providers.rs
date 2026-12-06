@@ -178,6 +178,22 @@ pub fn get(id: &str) -> Option<&'static Provider> {
     PROVIDERS.iter().find(|provider| provider.id == id)
 }
 
+pub(crate) fn workspace_url(app: &AppHandle) -> Result<Url, String> {
+    let base = if tauri::is_dev() {
+        app.config()
+            .build
+            .dev_url
+            .clone()
+            .ok_or("找不到开发服务器")?
+    } else if cfg!(target_os = "windows") {
+        Url::parse("http://tauri.localhost/").unwrap()
+    } else {
+        Url::parse("tauri://localhost/").unwrap()
+    };
+    base.join("workspace.html")
+        .map_err(|error| error.to_string())
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApiChat {
     pub id: String,
@@ -470,20 +486,7 @@ impl Sessions {
             return Ok(self.target(provider));
         }
         self.label(id).ok_or("无效的服务")?;
-        let base = if tauri::is_dev() {
-            app.config()
-                .build
-                .dev_url
-                .clone()
-                .ok_or("找不到开发服务器")?
-        } else if cfg!(target_os = "windows") {
-            Url::parse("http://tauri.localhost/").unwrap()
-        } else {
-            Url::parse("tauri://localhost/").unwrap()
-        };
-        let mut url = base
-            .join("workspace.html")
-            .map_err(|error| error.to_string())?;
+        let mut url = workspace_url(app)?;
         url.query_pairs_mut().append_pair("chat", id);
         Ok(url)
     }
