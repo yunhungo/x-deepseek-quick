@@ -1,0 +1,70 @@
+/*
+ * @created 2026-12-07
+ * @description 定义助手正文标题、列表、引用和表格的阅读排版
+ * @author yunhungo
+ */
+.markdown-content {
+  min-inline-size: 0;
+  line-height: 1.75;
+  user-select: text;
+
+  .markdown-block[data-settled] { contain: layout style; }
+  .markdown-block:empty { display: none; }
+  .markdown-block:not(:empty) ~ .markdown-block:not(:empty) { margin-block-start: .8em; }
+  :is(h1, h2, h3, h4, h5, h6, p, ul, ol, blockquote, hr, .markdown-table-wrap, .markdown-code) {
+    margin-block: 0 .8em;
+  }
+  .markdown-block > :last-child { margin-block-end: 0; }
+  :is(h1, h2, h3, h4, h5, h6) {
+    margin-block-start: .9em;
+    line-height: 1.32;
+    font-weight: 650;
+  }
+  .markdown-block > :first-child { margin-block-start: 0; }
+  h1 { font-size: 1.6em; letter-spacing: -.025em; }
+  h2 { font-size: 1.35em; letter-spacing: -.015em; }
+  h3 { font-size: 1.17em; }
+  h4, h5, h6 { font-size: 1em; }
+  h5, h6 { color: var(--muted); }
+  :is(ul, ol) { padding-inline-start: 1.55em; }
+  li + li { margin-block-start: .18em; }
+  li > :is(ul, ol, p):last-child, blockquote > :last-child { margin-block-end: 0; }
+  .contains-task-list { list-style: none; padding-inline-start: 1.25em; }
+  .task-list-item > input {
+    inline-size: .9em;
+    block-size: .9em;
+    margin: 0 .35em 0 -1.25em;
+    padding: 0;
+    accent-color: var(--accent);
+  }
+  :not(pre) > code {
+    padding: .1em .35em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--sidebar);
+    font: .88em var(--font-mono);
+  }
+  blockquote {
+    margin-inline: 0;
+    padding: .43rem .85rem;
+    border-inline-start: 3px solid var(--accent-line);
+    border-radius: 0 9px 9px 0;
+    background: var(--sidebar);
+    color: var(--muted);
+  }
+  hr { border: 0; border-block-start: 1px solid var(--line); margin-block: 1.1em; }
+  .markdown-table-wrap {
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  table { min-inline-size: 100%; border-collapse: collapse; font-size: .93em; }
+  :is(th, td) { padding: .5em .82em; text-align: start; overflow-wrap: normal; }
+  :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--line); }
+  thead, tbody tr + tr { border-block-start: 1px solid var(--line); }
+  thead { border-block-start: 0; background: var(--sidebar); }
+  th { font-weight: 650; }
+  .markdown-align-left { text-align: left; }
+  .markdown-align-center { text-align: center; }
+  .markdown-align-right { text-align: right; }
+}

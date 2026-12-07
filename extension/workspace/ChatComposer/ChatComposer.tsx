@@ -4,16 +4,18 @@
  * @author yunhungo
  */
 import { ComposerPrimitive, useAui, useAuiEvent, useAuiState } from '@assistant-ui/react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Draft } from '../Workspace/Workspace';
-import type { Connection, ServiceTier, ThinkingLevel } from '../config';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Draft } from '@/extension/workspace/Workspace/Workspace';
+import type { Connection, ServiceTier, ThinkingLevel } from '@/extension/workspace/config';
 import type { DiscoveredModel } from '@/extension/model-catalog.js';
-import { ModelMenu } from '../ModelMenu/ModelMenu';
-import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
-import { ChatAttachment } from '../ChatAttachment/ChatAttachment';
+import { ModelMenu } from '@/extension/workspace/ModelMenu/ModelMenu';
+import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
+import { ChatAttachment } from '@/extension/workspace/ChatAttachment/ChatAttachment';
+import { ThinkingControl } from '@/extension/workspace/ThinkingControl/ThinkingControl';
 import './ChatComposer.scss';
 
 type Props = {
+  profileId: string;
   connection: Connection;
   preferred: Connection;
   catalog: DiscoveredModel[];
@@ -37,7 +39,7 @@ type Props = {
   onServiceTierChange: (tier: ServiceTier) => void;
 };
 
-export function ChatComposer({ connection, preferred, catalog, levels, effort, connected, locked, running, status, initialDraft, onDraftChange, toolbarActions,
+export const ChatComposer = memo(function ChatComposer({ profileId, connection, preferred, catalog, levels, effort, connected, locked, running, status, initialDraft, onDraftChange, toolbarActions,
   canSearch, webSearch, onSearchChange, onSettings, onModelChange, onEffortChange, canAccelerate, serviceTier, onServiceTierChange }: Props) {
   const aui = useAui();
   const text = useAuiState((state) => state.composer.text);
@@ -90,13 +92,15 @@ export function ChatComposer({ connection, preferred, catalog, levels, effort, c
           aria-label='联网搜索' aria-pressed={webSearch}
           title={webSearch ? '自动联网搜索 · 点击关闭' : '开启自动联网搜索'}
           disabled={locked || !connected} onClick={() => onSearchChange(!webSearch)}>
-          <WorkspaceIcon name='globe' />
+          <WorkspaceIcon name='globe' /><span>联网</span>
         </button>}
+        <ThinkingControl profileId={profileId} connection={connection} levels={levels} effort={effort}
+          disabled={locked || !connected} onChange={onEffortChange} />
         {(attachmentError || status) && <span className='composer-status' role='status'>{attachmentError || status}</span>}
         <div className='composer-actions'>
-          <ModelMenu connection={connection} preferred={preferred} catalog={catalog} levels={levels} effort={effort} disabled={locked}
-            canAccelerate={canAccelerate} serviceTier={serviceTier} onServiceTierChange={onServiceTierChange} onSettings={onSettings}
-            onModelChange={onModelChange} onEffortChange={onEffortChange} />
+          <ModelMenu connection={connection} preferred={preferred} catalog={catalog} disabled={locked}
+            canAccelerate={canAccelerate} serviceTier={serviceTier} onServiceTierChange={onServiceTierChange}
+            onModelChange={onModelChange} />
           {running ? (
             <ComposerPrimitive.Cancel className='icon-control composer-stop' aria-label='停止' title='停止'>
               <WorkspaceIcon name='stop' />
@@ -112,4 +116,4 @@ export function ChatComposer({ connection, preferred, catalog, levels, effort, c
       </div>
     </ComposerPrimitive.Root>
   );
-}
+});

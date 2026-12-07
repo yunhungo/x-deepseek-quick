@@ -1,5 +1,12 @@
+<!--
+ @created 2026-11-10
+ @description 扩展界面统一线框图标
+ @author yunhungo
+-->
 <svg xmlns="http://www.w3.org/2000/svg">
-  <!-- @created 2026-11-10 @description 扩展界面统一线框图标 @author yunhungo -->
+  <symbol id="thinking" viewBox="0 0 24 24">
+    <path d="M12 3v18m0-15a3 3 0 0 0-5.8-1A3.5 3.5 0 0 0 4 11a4 4 0 0 0 2.5 7 3 3 0 0 0 5.5 1m0-13a3 3 0 0 1 5.8-1A3.5 3.5 0 0 1 20 11a4 4 0 0 1-2.5 7 3 3 0 0 1-5.5 1M4 11h3m13 0h-3"/>
+  </symbol>
   <symbol id="target" viewBox="0 0 24 24">
     <circle cx="12" cy="12" r="7" />
     <path d="M12 2v5m0 10v5M2 12h5m10 0h5" />

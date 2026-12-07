@@ -1,0 +1,35 @@
+/*
+ * @created 2026-12-07
+ * @description 对齐深度思考开关和相邻的档位下拉按钮
+ * @author yunhungo
+ */
+.thinking-control {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  min-block-size: 30px;
+  block-size: 30px;
+  border-radius: 9px;
+  color: var(--muted);
+  user-select: none;
+
+  &[data-enabled='true'] { background: var(--selected); color: var(--accent-text); }
+  > button {
+    min-block-size: 30px;
+    block-size: 30px;
+    padding-block: 0;
+    border-color: var(--line);
+    background: transparent;
+    font-size: 12px;
+  }
+  &[data-enabled='true'] > button { border-color: var(--accent-line); }
+  > button:is(:hover:enabled, [data-state='open']) { background: var(--hover); color: var(--ink); }
+  .thinking-toggle { gap: 4px; padding-inline: 7px 6px; border-start-end-radius: 0; border-end-end-radius: 0; }
+  .thinking-picker { inline-size: 22px; padding: 0; border-inline-start: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
+  .thinking-picker .workspace-icon { inline-size: 13px; block-size: 13px; }
+}
+.model-menu.thinking-menu { inline-size: 132px; }
+@media (max-width: 419px) {
+  .thinking-control .thinking-toggle { inline-size: 30px; padding: 0; }
+  .thinking-control .thinking-toggle span { display: none; }
+}

@@ -5,7 +5,7 @@
  */
 import { nativeHistoryModifiers } from '@/extension/chat-host.js';
 import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './HistorySwitcher.scss';
 
 type Row = { id: string; title: string };
@@ -19,7 +19,7 @@ type Props = {
   onNew: () => void;
 };
 
-export function HistorySwitcher({ current, history, locked, toolbar, onSelect, onNew }: Props) {
+export const HistorySwitcher = memo(function HistorySwitcher({ current, history, locked, toolbar, onSelect, onNew }: Props) {
   const [cycle, setCycle] = useState<Cycle | null>(null);
   const active = useRef<Cycle | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -135,4 +135,4 @@ export function HistorySwitcher({ current, history, locked, toolbar, onSelect, o
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
-}
+});

@@ -8,25 +8,26 @@ import { AssistantRuntimeProvider, useExternalStoreRuntime, CompositeAttachmentA
 import { useChat } from '@ai-sdk/react';
 import * as Popover from '@radix-ui/react-popover';
 import { isToolUIPart, lastAssistantMessageIsCompleteWithApprovalResponses } from 'ai';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createTransport } from '../agent';
-import type { WorkspaceMessage } from '../agent';
-import { supportsFastMode, supportsWebSearch, thinkingLevels } from '../config';
-import type { Connection, ServiceTier, ThinkingLevel } from '../config';
-import { isThinking, supportsPageSelection } from '../provider-capabilities';
+import { createTransport } from '@/extension/workspace/agent';
+import type { WorkspaceMessage } from '@/extension/workspace/agent';
+import { supportsFastMode, supportsWebSearch, thinkingLevels } from '@/extension/workspace/config';
+import type { Connection, ServiceTier, ThinkingLevel } from '@/extension/workspace/config';
+import { isThinking, supportsPageSelection } from '@/extension/workspace/provider-capabilities';
 import type { DiscoveredModel } from '@/extension/model-catalog.js';
-import { saveHistory } from '../conversation-history';
-import type { HistoryRecord } from '../conversation-history';
-import type { Draft } from '../Workspace/Workspace';
-import type { PageSource } from '../page-source';
-import { ChatComposer } from '../ChatComposer/ChatComposer';
-import { Thread } from '../Thread/Thread';
-import { HistorySwitcher } from '../HistorySwitcher/HistorySwitcher';
-import { ConversationSidebar } from '../ConversationSidebar/ConversationSidebar';
-import { ToolActivity } from '../ToolActivity/ToolActivity';
-import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
-import { outgoingParts, toThreadMessage, transcript } from '../chat-transcript';
+import { saveHistory } from '@/extension/workspace/conversation-history';
+import type { HistoryRecord } from '@/extension/workspace/conversation-history';
+import type { Draft } from '@/extension/workspace/Workspace/Workspace';
+import type { PageSource } from '@/extension/workspace/page-source';
+import { ChatComposer } from '@/extension/workspace/ChatComposer/ChatComposer';
+import { Thread } from '@/extension/workspace/Thread/Thread';
+import { HistorySwitcher } from '@/extension/workspace/HistorySwitcher/HistorySwitcher';
+import { ConversationSidebar } from '@/extension/workspace/ConversationSidebar/ConversationSidebar';
+import { ToolActivity } from '@/extension/workspace/ToolActivity/ToolActivity';
+import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
+import type { ModelPricing } from '@/extension/workspace/pricing';
+import { createTranscript, outgoingParts, toThreadMessage, transcript } from '@/extension/workspace/chat-transcript';
 import './Conversation.scss';
 
 type Props = {
@@ -34,7 +35,7 @@ type Props = {
   entry?: HistoryRecord;
   connection: Connection;
   preferred: Connection;
-  profile: { id: string; name: string; iconSrc: string; baseURL: string; catalog: DiscoveredModel[] };
+  profile: { id: string; name: string; iconSrc: string; baseURL: string; catalog: DiscoveredModel[]; pricing: Record<string, ModelPricing> };
   connected: boolean;
   source: PageSource | null;
   toolbarActions: Element | null;
@@ -73,9 +74,13 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [restoredDraft] = useState(initialDraft);
   const revision = useRef(entry?.revision);
-  const stored = useRef(entry && JSON.stringify([entry.connection, entry.effort, entry.serviceTier, entry.webSearch, entry.messages]));
-  const levels = thinkingLevels(connection, profile.catalog);
+  const stored = useRef<string | undefined | null>(null);
+  if (stored.current === null) {
+    stored.current = entry && JSON.stringify([entry.connection, entry.effort, entry.serviceTier, entry.webSearch, entry.messages]);
+  }
+  const levels = useMemo(() => thinkingLevels(connection, profile.catalog), [connection, profile.catalog]);
   const effort = levels.includes(chosenEffort) ? chosenEffort : 'off';
   const canAccelerate = supportsFastMode(connection);
   const serviceTier = canAccelerate ? chosenTier : 'auto';
@@ -84,7 +89,9 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const canSearch = supportsWebSearch(connection.provider);
   const webSearch = canSearch && searchEnabled;
   const usePageSelection = canSelectPage && selectionEnabled;
-  const currentRequest = { connection, source, effort, serviceTier, webSearch, usePageSelection, keyId: profile.id, baseURL: profile.baseURL };
+  const currentRequest = useMemo(() => ({
+    connection, source, effort, serviceTier, webSearch, usePageSelection, keyId: profile.id, baseURL: profile.baseURL,
+  }), [connection, source, effort, serviceTier, webSearch, usePageSelection, profile.id, profile.baseURL]);
   const request = useRef(currentRequest);
   useLayoutEffect(() => { request.current = currentRequest; }, [currentRequest]);
   const [transport] = useState(() => createTransport(() => request.current));
@@ -94,16 +101,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const saveCount = useRef(0);
   const requestFailure = useRef('');
   const activeSnapshot = useRef(() => {});
-  function persist(messages: WorkspaceMessage[], searchPreference = searchEnabled) {
-    saveCount.current++;
-    setSaving(true);
-    const save = saveQueue.current.then(() => writeSnapshot(messages, searchPreference)).finally(() => {
-      if (--saveCount.current === 0) setSaving(false);
-    });
-    saveQueue.current = save;
-    return save;
-  }
-  async function writeSnapshot(messages: WorkspaceMessage[], searchPreference: boolean) {
+  const writeSnapshot = useCallback(async (messages: WorkspaceMessage[], searchPreference: boolean) => {
     const visible = transcript(messages);
     const serialized = JSON.stringify([connection, effort, serviceTier, searchPreference, visible]);
     setSaveError('');
@@ -118,10 +116,19 @@ export default function Conversation({ id, entry, connection, preferred, profile
         ? error.message : /quota/i.test(String(error)) ? '本机聊天存储空间不足。请移除大附件或清理旧会话后重试。' : '未能保存这次对话。');
       return false;
     }
-  }
+  }, [connection, effort, id, profile.id, serviceTier]);
+  const persist = useCallback((messages: WorkspaceMessage[], searchPreference = searchEnabled) => {
+    saveCount.current++;
+    setSaving(true);
+    const save = saveQueue.current.then(() => writeSnapshot(messages, searchPreference)).finally(() => {
+      if (--saveCount.current === 0) setSaving(false);
+    });
+    saveQueue.current = save;
+    return save;
+  }, [searchEnabled, writeSnapshot]);
 
   const chat = useChat<WorkspaceMessage>({
-    id, transport, messages: entry?.messages,
+    id, transport, messages: entry?.messages, experimental_throttle: 32,
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     onError: (error) => { requestFailure.current = error.message; },
     onFinish: ({ messages, isAbort, isError, isDisconnect, finishReason }) => {
@@ -130,10 +137,11 @@ export default function Conversation({ id, entry, connection, preferred, profile
         finishReason === 'length' ? 'length' : finishReason === 'content-filter' ? 'filtered' : undefined;
       let last = messages.at(-1);
       const hasAnswer = last?.role === 'assistant' && last.parts.some((part) => part.type === 'text' && part.text.trim());
+      const hasReasoning = last?.parts.some((part) => part.type === 'reasoning' && part.text.trim());
       const hasTools = last?.parts.some((part) => part.type === 'tool-readPage');
       let failure = isError ? requestFailure.current : '';
       if (!hasAnswer && !hasTools && !outcome) failure = '服务没有返回正文，可以重试或更换模型。';
-      if (last?.role === 'assistant' && !hasAnswer && (outcome || failure)) {
+      if (last?.role === 'assistant' && !hasAnswer && !hasReasoning && (outcome || failure)) {
         messages = messages.slice(0, -1);
         last = messages.at(-1);
       }
@@ -151,29 +159,47 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const running = chat.status === 'submitted' || chat.status === 'streaming';
   const latest = chat.messages.at(-1);
   const answering = latest?.role === 'assistant' && latest.parts.some((part) => part.type === 'text' && part.text.trim());
+  const receiving = latest?.role === 'assistant' && latest.parts.some((part) =>
+    (part.type === 'text' || part.type === 'reasoning') && part.text.trim());
+  const messagesForActions = useRef(chat.messages);
+  useLayoutEffect(() => { messagesForActions.current = chat.messages; }, [chat.messages]);
   // A hard close can pre-empt asynchronous storage. Checkpoint the visible response while it streams.
   useLayoutEffect(() => {
     activeSnapshot.current = () => {
       const last = chat.messages.at(-1);
-      if (!running || last?.role !== 'assistant' || !last.parts.some((part) => part.type === 'text' && part.text)) return;
+      if (!running || last?.role !== 'assistant' || !last.parts.some((part) => (part.type === 'text' || part.type === 'reasoning') && part.text.trim())) return;
       void persist([...chat.messages.slice(0, -1), { ...last, metadata: { ...last.metadata, outcome: 'interrupted' } }]);
     };
   });
   useEffect(() => {
-    if (!running || !answering) return;
+    if (!running || !receiving) return;
     activeSnapshot.current();
     const onHide = () => { if (document.hidden) activeSnapshot.current(); };
     const timer = setInterval(() => activeSnapshot.current(), 5000);
     document.addEventListener('visibilitychange', onHide);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onHide); };
-  }, [running, answering, latest?.id]);
+  }, [running, receiving, latest?.id]);
   const incomplete = latest?.metadata?.outcome;
   const pageTools = latest?.parts.filter((part) => part.type === 'tool-readPage') ?? [];
   const awaitingApproval = pageTools.some((part) => part.state === 'approval-requested');
   const locked = running || awaitingApproval || saving;
   const status = running ? (answering ? '正在回答' : thinking ? '思考中' : '等待回复')
     : awaitingApproval ? '待确认' : saving ? '保存中' : '';
-  const visible = useMemo(() => transcript(chat.messages), [chat.messages]);
+  const [renderTranscript] = useState(createTranscript);
+  const visible = useMemo(() => renderTranscript(chat.messages), [chat.messages, renderTranscript]);
+  const changeSearch = useCallback((enabled: boolean) => {
+    if (enabled) transport.resetSearchCapability();
+    setSearchEnabled(enabled);
+    void persist(messagesForActions.current, enabled);
+  }, [persist, transport]);
+  const changeEffort = useCallback((level: ThinkingLevel) => {
+    setEffort(level);
+    if (!supportsPageSelection(connection.provider, level)) setSelectionEnabled(false);
+  }, [connection.provider]);
+  const openSettingsFromHistory = useCallback(() => {
+    setHistoryOpen(false);
+    onOpenSettings();
+  }, [onOpenSettings]);
   async function sendQuestion(parts: WorkspaceMessage['parts']) {
     if (!parts.length || !connected || locked || sending.current) return;
     sending.current = true;
@@ -184,6 +210,22 @@ export default function Conversation({ id, entry, connection, preferred, profile
       else chat.setMessages(next);
     } finally { sending.current = false; }
   }
+  const adapters = useMemo(() => ({
+    attachments,
+    threadList: {
+      threadId: id,
+      threads: history.map(({ id, title }) => ({ id, title, status: 'regular' as const })),
+      onSwitchToThread: (threadId: string) => {
+        setHistoryOpen(false);
+        onSelect(threadId);
+      },
+      onSwitchToNewThread: () => {
+        setHistoryOpen(false);
+        onNew();
+      },
+      onDelete,
+    },
+  }), [history, id, onDelete, onNew, onSelect]);
   const runtime = useExternalStoreRuntime({
     messages: visible,
     convertMessage: toThreadMessage,
@@ -194,22 +236,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
       await sendQuestion(outgoingParts(text, message.attachments ?? []));
     },
     onCancel: chat.stop,
-    adapters: {
-      attachments,
-      threadList: {
-        threadId: id,
-        threads: history.map(({ id, title }) => ({ id, title, status: 'regular' })),
-        onSwitchToThread: (threadId) => {
-          setHistoryOpen(false);
-          onSelect(threadId);
-        },
-        onSwitchToNewThread: () => {
-          setHistoryOpen(false);
-          onNew();
-        },
-        onDelete,
-      },
-    },
+    adapters,
   });
   const selectionAction = source && (
     <button type='button' className={toolbarActions ? 'icon-button workspace-page' : 'conversation-source quiet-control'}
@@ -246,7 +273,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
       <HistorySwitcher current={id} history={history} toolbar={toolbarActions}
         locked={locked || Boolean(saveError)} onSelect={onSelect} onNew={onNew} />
       <ConversationSidebar profile={profile} {...sidebar} />
-      <Thread toolbar={
+      <Thread pricing={profile.pricing} onOpenSettings={onOpenSettings} toolbar={
         <header className='conversation-bar' data-tauri-drag-region>
           <Popover.Root open={historyOpen} onOpenChange={setHistoryOpen}>
             <Popover.Trigger className='history-open quiet-control'>
@@ -254,28 +281,19 @@ export default function Conversation({ id, entry, connection, preferred, profile
             </Popover.Trigger>
             <Popover.Content className='history-popover' aria-label='会话'
               sideOffset={5} collisionPadding={10} align='start'>
-              <ConversationSidebar {...sidebar} onSettings={() => {
-                setHistoryOpen(false);
-                onOpenSettings();
-              }} />
+              <ConversationSidebar {...sidebar} onSettings={openSettingsFromHistory} />
             </Popover.Content>
           </Popover.Root>
           {!toolbarActions && selectionAction}
         </header>
       } composer={
-          <ChatComposer toolbarActions={toolbarActions} connection={connection} preferred={preferred} catalog={profile.catalog} levels={levels} effort={effort} connected={connected}
+          <ChatComposer profileId={profile.id} toolbarActions={toolbarActions} connection={connection} preferred={preferred}
+            catalog={profile.catalog} levels={levels} effort={effort} connected={connected}
             canAccelerate={canAccelerate} serviceTier={serviceTier} onServiceTierChange={setServiceTier}
-            canSearch={canSearch} webSearch={webSearch} onSearchChange={(enabled) => {
-              if (enabled) transport.resetSearchCapability();
-              setSearchEnabled(enabled);
-              void persist(chat.messages, enabled);
-            }}
+            canSearch={canSearch} webSearch={webSearch} onSearchChange={changeSearch}
             locked={locked} running={running} status={status} onSettings={onOpenSettings}
-            initialDraft={initialDraft} onDraftChange={onDraftChange}
-            onModelChange={onModelChange} onEffortChange={(level) => {
-              setEffort(level);
-              if (!supportsPageSelection(connection.provider, level)) setSelectionEnabled(false);
-            }} />
+            initialDraft={restoredDraft} onDraftChange={onDraftChange}
+            onModelChange={onModelChange} onEffortChange={changeEffort} />
       }>
             {pageTools.map((part) => <ToolActivity key={part.toolCallId} part={part} source={source} canRespond={!running && !saving}
               onApproval={(approvalId, approved) => { void chat.addToolApprovalResponse({ id: approvalId, approved }); }} />)}

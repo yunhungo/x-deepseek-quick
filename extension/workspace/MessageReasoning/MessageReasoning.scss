@@ -1,0 +1,32 @@
+/*
+ * @created 2026-12-07
+ * @description 为消息思考过程提供低强调的折叠样式
+ * @author yunhungo
+ */
+.message-reasoning {
+  margin-block: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sidebar);
+  color: var(--muted);
+  font-size: 12px;
+
+  summary {
+    display: flex;
+    align-items: center;
+    min-block-size: 32px;
+    padding: 4px 9px;
+    gap: 6px;
+    border-radius: 9px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary:hover { color: var(--ink); background: var(--hover); }
+  .workspace-icon { inline-size: 14px; block-size: 14px; }
+  summary .workspace-icon:last-child { margin-inline-start: auto; }
+  &[open] summary .workspace-icon:last-child { transform: rotate(180deg); }
+  .reasoning-status { color: var(--accent-text); }
+}
+.reasoning-body { min-inline-size: 0; padding: 3px 10px 9px; user-select: text; }

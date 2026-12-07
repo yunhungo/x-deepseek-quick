@@ -1,0 +1,84 @@
+/*
+ * @created 2026-12-07
+ * @description 定义代码卡片及高亮语义色在亮暗主题下的外观
+ * @author yunhungo
+ */
+@mixin dark-code {
+  --code-keyword: #d5afff;
+  --code-string: #b0d49b;
+  --code-number: #f5bb8a;
+  --code-title: #98caff;
+  --code-comment: #a6a7b0;
+  --code-attribute: #89d7d5;
+  --code-variable: #f3a7bd;
+  --code-added: #a9dda6;
+  --code-removed: #ffa6a6;
+}
+
+.markdown-code {
+  --code-keyword: #7035ad;
+  --code-string: #2d672b;
+  --code-number: #93430d;
+  --code-title: #205ca6;
+  --code-comment: #5f6672;
+  --code-attribute: #106674;
+  --code-variable: #a62858;
+  --code-added: #23692a;
+  --code-removed: #a12732;
+  contain: layout style;
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sidebar);
+}
+:root[data-theme='dark'] .markdown-code { @include dark-code; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .markdown-code { @include dark-code; } }
+
+.markdown-code-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-block-size: 35px;
+  gap: 8px;
+  padding: 3px 7px 3px 12px;
+  border-block-end: 1px solid var(--line);
+  color: var(--muted);
+  font: 12px/1.3 var(--font-mono);
+  user-select: none;
+
+  > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.markdown-code-copy {
+  min-block-size: 26px;
+  block-size: 26px;
+  padding-inline: 7px;
+  flex-shrink: 0;
+  font: 12px var(--font-ui);
+
+  .workspace-icon { inline-size: 14px; block-size: 14px; }
+}
+.markdown-content .markdown-code pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+  border-radius: 0 0 11px 11px;
+  font: 13px/1.6 var(--font-mono);
+  tab-size: 4;
+  white-space: pre;
+}
+.hljs {
+  font: inherit;
+  user-select: text;
+  :is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type, .hljs-literal) { color: var(--code-keyword); }
+  :is(.hljs-string, .hljs-regexp, .hljs-template-tag) { color: var(--code-string); }
+  :is(.hljs-number, .hljs-symbol, .hljs-bullet) { color: var(--code-number); }
+  :is(.hljs-title, .hljs-section, .hljs-name, .hljs-function) { color: var(--code-title); }
+  :is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--code-comment); }
+  :is(.hljs-attribute, .hljs-attr, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id, .hljs-tag) { color: var(--code-attribute); }
+  :is(.hljs-variable, .hljs-template-variable, .hljs-subst, .hljs-property, .hljs-params) { color: var(--code-variable); }
+  .hljs-addition { color: var(--code-added); }
+  .hljs-deletion { color: var(--code-removed); }
+  .hljs-emphasis { font-style: italic; }
+  .hljs-strong { font-weight: 700; }
+}

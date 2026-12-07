@@ -4,18 +4,18 @@
  * @author yunhungo
  */
 import { watchStorage } from '@/extension/chat-host.js';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import type { Connection } from '../config';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Connection } from '@/extension/workspace/config';
 import { apiProviders, getChat, watchChats } from '@/extension/api-keys.js';
 import { legacyChatId } from '@/extension/workspace-service.js';
-import { historyPrefix, parseHistory, removeHistory } from '../conversation-history';
-import type { HistoryRecord } from '../conversation-history';
-import type { PageSource } from '../page-source';
+import { historyPrefix, parseHistory, removeHistory } from '@/extension/workspace/conversation-history';
+import type { HistoryRecord } from '@/extension/workspace/conversation-history';
+import type { PageSource } from '@/extension/workspace/page-source';
 import './Workspace.scss';
 
 export type Draft = { text: string; files: File[] };
 
-const Conversation = lazy(() => import('../Conversation/Conversation'));
+const Conversation = lazy(() => import('@/extension/workspace/Conversation/Conversation'));
 type Profile = NonNullable<Awaited<ReturnType<typeof getChat>>>;
 
 type HistoryRow = Pick<HistoryRecord, 'id' | 'title' | 'updated' | 'connection'>;
@@ -31,7 +31,7 @@ type Props = {
 export function Workspace({ profile: initialProfile, source, history: initialHistory, toolbarActions, configureInTab }: Props) {
   const [profile, setProfile] = useState(initialProfile);
   const { id: profileId, provider, baseURL, hasKey, permitted } = profile;
-  const preferred = { provider, model: profile.model };
+  const preferred = useMemo(() => ({ provider, model: profile.model }), [provider, profile.model]);
   const configVersion = `${provider}:${baseURL}:${preferred.model}`;
   const activeKey = profileId === legacyChatId ? 'dsquick:activeConversation' : `dsquick:activeConversation:${profileId}`;
   const [history, setHistory] = useState(initialHistory ?? []);
@@ -108,9 +108,10 @@ export function Workspace({ profile: initialProfile, source, history: initialHis
     document.querySelector('textarea')?.focus({ preventScroll: true });
   }, [session.id]);
 
-  function leaveSession() {
+  const persistedSession = Boolean(entry);
+  const leaveSession = useCallback(() => {
     focusComposer.current = true;
-    if (entry) return;
+    if (persistedSession) return;
     const draft = drafts.current.get(session.id);
     setDraftRows((previous) => {
       const rows = previous.filter((row) => row.id !== session.id);
@@ -118,16 +119,39 @@ export function Workspace({ profile: initialProfile, source, history: initialHis
         title: draft.text.trim().slice(0, 64) || draft.files[0]?.name || '草稿' });
       return rows;
     });
-  }
+  }, [connection, persistedSession, session.id]);
 
-  function startNew() {
+  const startNew = useCallback(() => {
     leaveSession();
     setSession({ id: crypto.randomUUID(), model: connection.model, configVersion });
-  }
+  }, [configVersion, connection.model, leaveSession]);
 
-  function changeModel(choice: Connection) {
+  const changeModel = useCallback((choice: Connection) => {
     if (choice.provider === provider) setSession((current) => ({ ...current, model: choice.model, configVersion }));
-  }
+  }, [configVersion, provider]);
+  const rememberDraft = useCallback((draft: Draft) => {
+    if (draft.text || draft.files.length) drafts.current.set(session.id, draft);
+    else drafts.current.delete(session.id);
+  }, [session.id]);
+  const selectSession = useCallback((id: string) => {
+    if (id === session.id) return;
+    const saved = ordered.find((item) => item.id === id);
+    if (!saved) return;
+    leaveSession();
+    setSession({ id, configVersion, model: saved.connection.provider === provider ? saved.connection.model : preferred.model });
+  }, [configVersion, leaveSession, ordered, preferred.model, provider, session.id]);
+  const deleteSession = useCallback(async (id: string) => {
+    setHistoryError('');
+    try {
+      await removeHistory(id);
+      drafts.current.delete(id);
+      setDraftRows((rows) => rows.filter((row) => row.id !== id));
+      setHistory((current) => current.filter((item) => item.id !== id));
+      if (id === session.id) startNew();
+    } catch {
+      setHistoryError('未能删除会话，请重试。');
+    }
+  }, [session.id, startNew]);
 
   return (
     <main className='workspace'>
@@ -135,28 +159,9 @@ export function Workspace({ profile: initialProfile, source, history: initialHis
         <Conversation key={session.id} id={session.id} entry={entry} connection={connection}
           profile={profile} connected={Boolean(connection.model && permitted && (hasKey || !apiProviders[provider].keyRequired))}
           preferred={preferred} source={source} toolbarActions={toolbarActions} history={ordered} historyError={historyError}
-          initialDraft={drafts.current.get(session.id)} onDraftChange={(draft) => {
-            if (draft.text || draft.files.length) drafts.current.set(session.id, draft);
-            else drafts.current.delete(session.id);
-          }}
+          initialDraft={drafts.current.get(session.id)} onDraftChange={rememberDraft}
           onModelChange={changeModel} onOpenSettings={configureInTab}
-          onNew={startNew} onSelect={(id) => {
-            if (id === session.id) return;
-            const saved = ordered.find((item) => item.id === id);
-            if (saved) leaveSession();
-            if (saved) setSession({ id, configVersion, model: saved.connection.provider === provider ? saved.connection.model : preferred.model });
-          }} onDelete={async (id) => {
-            setHistoryError('');
-            try {
-              await removeHistory(id);
-              drafts.current.delete(id);
-              setDraftRows((rows) => rows.filter((row) => row.id !== id));
-              setHistory((current) => current.filter((item) => item.id !== id));
-              if (id === session.id) startNew();
-            } catch {
-              setHistoryError('未能删除会话，请重试。');
-            }
-          }} />
+          onNew={startNew} onSelect={selectSession} onDelete={deleteSession} />
       </Suspense>
     </main>
   );

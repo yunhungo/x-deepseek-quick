@@ -4,23 +4,36 @@
  * @author yunhungo
  */
 import { AuiIf, ThreadPrimitive } from '@assistant-ui/react';
+import { useCallback } from 'react';
 import type { ReactNode } from 'react';
-import { ConversationMessage } from '../ConversationMessage/ConversationMessage';
-import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
+import type { ModelPricing } from '@/extension/workspace/pricing';
+import { ConversationMessage } from '@/extension/workspace/ConversationMessage/ConversationMessage';
+import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
 
 // Adapted from assistant-ui's Elements Thread (MIT), with extension-specific composer and status slots.
 // Copyright (c) 2026 AgentbaseAI Inc. MIT license terms are reproduced in the project LICENSE.
 // https://www.assistant-ui.com/elements/thread
-export function Thread({ toolbar, composer, children }: { toolbar: ReactNode; composer: ReactNode; children: ReactNode }) {
+type Props = {
+  toolbar: ReactNode;
+  composer: ReactNode;
+  children: ReactNode;
+  pricing: Record<string, ModelPricing>;
+  onOpenSettings: () => void;
+};
+
+export function Thread({ toolbar, composer, children, pricing, onOpenSettings }: Props) {
+  const renderMessage = useCallback(({ message }: { message: { role: string } }) =>
+    <ConversationMessage role={message.role === 'user' ? 'user' : 'assistant'} pricing={pricing} onOpenSettings={onOpenSettings} />,
+  [pricing, onOpenSettings]);
   return <ThreadPrimitive.Root className='conversation'>
-    {toolbar}
     <ThreadPrimitive.Viewport className='conversation-feed'>
+      {toolbar}
       <div className='thread-column'>
         <AuiIf condition={(s) => s.thread.isEmpty}>
           <div className='conversation-empty'><h1>有什么想聊的？</h1></div>
         </AuiIf>
         <div className='conversation-transcript'>
-          <ThreadPrimitive.Messages>{({ message }) => <ConversationMessage role={message.role === 'user' ? 'user' : 'assistant'} />}</ThreadPrimitive.Messages>
+          <ThreadPrimitive.Messages>{renderMessage}</ThreadPrimitive.Messages>
           {children}
         </div>
         <ThreadPrimitive.ViewportFooter className='composer-shell'>

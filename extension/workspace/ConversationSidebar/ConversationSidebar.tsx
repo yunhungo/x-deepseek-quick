@@ -3,9 +3,10 @@
  * @description 使用 assistant-ui 会话列表组件显示本地历史和会话操作
  * @author yunhungo
  */
+import { memo } from 'react';
 import { ThreadListItemPrimitive, ThreadListPrimitive } from '@assistant-ui/react';
-import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
-import { ChatTime } from '../ChatTime/ChatTime';
+import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
+import { ChatTime } from '@/extension/workspace/ChatTime/ChatTime';
 import './ConversationSidebar.scss';
 
 type Props = {
@@ -16,7 +17,7 @@ type Props = {
   onSettings: () => void;
 };
 
-export function ConversationSidebar({ profile, updatedTimes, locked, error, onSettings }: Props) {
+export const ConversationSidebar = memo(function ConversationSidebar({ profile, updatedTimes, locked, error, onSettings }: Props) {
   return (
     <aside className='conversation-sidebar' aria-label='会话列表'>
       {profile && <header className='sidebar-header' data-tauri-drag-region>
@@ -57,4 +58,4 @@ export function ConversationSidebar({ profile, updatedTimes, locked, error, onSe
       </button>
     </aside>
   );
-}
+});
