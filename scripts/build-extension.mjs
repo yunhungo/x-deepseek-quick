@@ -29,6 +29,7 @@ for (const file of [
   'api-providers.js',
   'chat-host.js',
   'model-catalog.js',
+  'model-pricing.js',
   'plugin-notice.js',
   'panel.html',
   'panel.js',

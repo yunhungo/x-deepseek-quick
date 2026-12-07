@@ -4,13 +4,15 @@
  * @author yunhungo
  */
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import type { OpenAICompatibleProviderSettings } from '@ai-sdk/openai-compatible';
 import type { OpenAIResponsesProviderOptions } from '@ai-sdk/openai';
 import { wrapLanguageModel } from 'ai';
 import type { LanguageModel } from 'ai';
 import { apiProviders } from '@/extension/api-providers.js';
 import { apiFetch } from '@/extension/chat-host.js';
 import type { Connection, ServiceTier, ThinkingLevel } from './config';
-import { isOpenAIReasoningModel, isThinking } from './provider-capabilities';
+import { isDeepSeekModel, isOpenAIReasoningModel, isThinking } from './provider-capabilities';
+import { tokenCount } from './request-usage';
 import { chatCitations } from './search-compatibility';
 
 export type ModelOptions = {
@@ -23,6 +25,23 @@ export type ModelOptions = {
 
 type ModelConfig = { baseURL: string; apiKey: string; fetch: typeof fetch };
 type Adapter = { createModel: (options: ModelOptions, config: ModelConfig) => LanguageModel | Promise<LanguageModel> };
+
+const convertUsage: NonNullable<OpenAICompatibleProviderSettings['convertUsage']> = (usage) => {
+  const input = tokenCount(usage?.prompt_tokens);
+  const output = tokenCount(usage?.completion_tokens);
+  const cacheRead = tokenCount(usage?.prompt_tokens_details?.cached_tokens) ?? tokenCount(usage?.prompt_cache_hit_tokens);
+  const cacheWrite = tokenCount(usage?.prompt_tokens_details?.cache_write_tokens);
+  const reasoning = tokenCount(usage?.completion_tokens_details?.reasoning_tokens);
+  const cacheMiss = tokenCount(usage?.prompt_cache_miss_tokens);
+  const total = tokenCount(usage?.total_tokens);
+  return {
+    inputTokens: { total: input, cacheRead, cacheWrite,
+      noCache: cacheMiss ?? (input !== undefined && cacheRead !== undefined ? Math.max(0, input - cacheRead) : undefined) },
+    outputTokens: { total: output, reasoning,
+      text: output !== undefined && reasoning !== undefined ? Math.max(0, output - reasoning) : undefined },
+    raw: total === undefined ? undefined : { total_tokens: total },
+  };
+};
 
 const adapters = {
   'openai-responses': {
@@ -61,15 +80,20 @@ const adapters = {
   'openai-chat': {
     createModel({ connection, effort, serviceTier, webSearch }, config) {
       const usesOpenAIReasoning = isOpenAIReasoningModel(connection.model);
+      const deepSeek = isDeepSeekModel(connection.model);
+      const thinking = isThinking(effort);
       const model = createOpenAICompatible({
         ...config,
         name: connection.provider,
+        includeUsage: true,
+        convertUsage,
         transformRequestBody({ max_tokens, ...body }) {
           return {
             ...body,
             ...(usesOpenAIReasoning ? { max_completion_tokens: max_tokens } : { max_tokens }),
             ...(webSearch ? { web_search_options: {} } : {}),
-            ...(effort !== 'off' ? { reasoning_effort: effort } : {}),
+            ...(deepSeek ? { thinking: { type: thinking ? 'enabled' : 'disabled' } } : {}),
+            ...((deepSeek ? thinking : effort !== 'off') ? { reasoning_effort: effort } : {}),
             ...(serviceTier !== 'auto' ? { service_tier: serviceTier } : {}),
           };
         },
@@ -83,6 +107,8 @@ const adapters = {
       return createOpenAICompatible({
         ...config,
         name: connection.provider,
+        includeUsage: true,
+        convertUsage,
         transformRequestBody(body) {
           return {
             ...body,

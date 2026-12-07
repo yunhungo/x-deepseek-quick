@@ -28,3 +28,13 @@ export const apiProviders = /** @type {const} */ ({
 export function isProvider(value) {
   return typeof value === 'string' && Object.hasOwn(apiProviders, value);
 }
+
+/** @param {ProviderId} provider */
+export function presetModels(provider) {
+  return provider === 'deepseek' ? [
+    { id: 'deepseek-flash', label: 'DeepSeek Flash', levels: [] },
+    { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', levels: [] },
+    { id: 'deepseek-chat', label: 'DeepSeek Chat（旧版）', levels: [] },
+    { id: 'deepseek-reasoner', label: 'DeepSeek Reasoner（旧版）', levels: [] },
+  ] : [];
+}

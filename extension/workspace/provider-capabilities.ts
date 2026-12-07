@@ -47,6 +47,10 @@ export function isOpenAIReasoningModel(model: string) {
   return /^gpt-(?:[5-9]|\d{2,})(?:[.-]|$)|^o[1-9]\d*(?:-|$)/.test(model) && !/-chat(?:-|$)/.test(model);
 }
 
+export function isDeepSeekModel(model: string) {
+  return /^deepseek[-._][\w.-]+(?::[\w.+-]+)?$/i.test(model.trim().split('/').at(-1) ?? '');
+}
+
 function openAIModelEfforts(model: string): ThinkingLevel[] {
   if (!isOpenAIReasoningModel(model)) return [];
   if (/^gpt-(?:[6-9]|\d{2,})(?:[.-]|$)/.test(model)) {
@@ -73,12 +77,12 @@ const doubaoEffort: readonly ThinkingLevel[] = ['low', 'medium', 'high'];
 
 // Preserve the controls of chats saved before model metadata was available.
 export const thinkingControls: Record<ProviderId, ThinkingControls | undefined> = {
-  custom: automatic,
+  custom: { ...automatic, fallback: (model) => isDeepSeekModel(model) ? deepSeekEffort : openAIModelEfforts(model) },
   openai: automatic,
   anthropic: undefined,
   google: undefined,
   deepseek: { offLabel: '快速回答', fallback: (model) =>
-    ['deepseek-flash', 'deepseek-v4-pro'].includes(model) ? deepSeekEffort : [] },
+    isDeepSeekModel(model) ? deepSeekEffort : [] },
   doubao: { offLabel: '快速回答', fallback: (model) =>
     ['doubao-seed-2-1-pro-260915', 'doubao-seed-2-1-lite-260915'].includes(model) ? doubaoEffort : [] },
 };

@@ -3,40 +3,56 @@
  * @description 在模型请求、本地历史和聊天组件之间保留附件及消息元数据
  * @author yunhungo
  */
-import type { CompleteAttachment, SourceMessagePart, TextMessagePart, ThreadMessageLike } from '@assistant-ui/react';
+import type { CompleteAttachment, ReasoningMessagePart, SourceMessagePart, TextMessagePart, ThreadMessageLike } from '@assistant-ui/react';
 import type { WorkspaceMessage } from './agent';
 import { historyPart, messageMetadata } from './conversation-history';
 import type { HistoryMessage } from './conversation-history';
 
 type SavedAttachment = CompleteAttachment & { bytes?: number; storedTextSize?: boolean };
 
-export function transcript(messages: WorkspaceMessage[]): HistoryMessage[] {
-  return messages.flatMap(({ id, role, parts, metadata }) => {
-    if (role !== 'user' && role !== 'assistant') return [];
-    const urls = new Set<string>();
-    const content = parts.flatMap((part): HistoryMessage['parts'] => {
-      if (part.type === 'text' && part.text.trim()) {
-        if (role === 'user' && part.providerMetadata?.dsquick) {
-          const result = historyPart.safeParse(part);
-          if (result.success) return [result.data];
-        }
-        return [{ type: 'text', text: part.text }];
-      }
-      if (role === 'assistant' && part.type === 'source-url' && !urls.has(part.url)) {
-        const parsed = historyPart.safeParse(part);
-        if (parsed.success) {
-          urls.add(part.url);
-          return [parsed.data];
-        }
-      }
-      if (role === 'user' && part.type === 'file') {
+function visibleMessage({ id, role, parts, metadata }: WorkspaceMessage): HistoryMessage[] {
+  if (role !== 'user' && role !== 'assistant') return [];
+  const urls = new Set<string>();
+  const content = parts.flatMap((part): HistoryMessage['parts'] => {
+    if (part.type === 'text' && part.text.trim()) {
+      if (role === 'user' && part.providerMetadata?.dsquick) {
         const result = historyPart.safeParse(part);
         if (result.success) return [result.data];
       }
-      return [];
-    });
-    const info = messageMetadata.safeParse(metadata).data;
-    return content.length ? [{ id, role, parts: content, ...(info && { metadata: info }) }] : [];
+      return [{ type: 'text', text: part.text }];
+    }
+    if (role === 'assistant' && part.type === 'reasoning' && part.text.trim()) {
+      return [{ type: 'reasoning', text: part.text }];
+    }
+    if (role === 'assistant' && part.type === 'source-url' && !urls.has(part.url)) {
+      const parsed = historyPart.safeParse(part);
+      if (parsed.success) {
+        urls.add(part.url);
+        return [parsed.data];
+      }
+    }
+    if (role === 'user' && part.type === 'file') {
+      const result = historyPart.safeParse(part);
+      if (result.success) return [result.data];
+    }
+    return [];
+  });
+  const info = messageMetadata.safeParse(metadata).data;
+  return content.length ? [{ id, role, parts: content, ...(info && { metadata: info }) }] : [];
+}
+
+export function transcript(messages: WorkspaceMessage[]): HistoryMessage[] {
+  return messages.flatMap(visibleMessage);
+}
+
+export function createTranscript() {
+  const cache = new WeakMap<WorkspaceMessage, HistoryMessage[]>();
+  return (messages: WorkspaceMessage[]) => messages.flatMap((message) => {
+    const cached = cache.get(message);
+    if (cached) return cached;
+    const visible = visibleMessage(message);
+    cache.set(message, visible);
+    return visible;
   });
 }
 
@@ -48,7 +64,7 @@ function documentBody(text: string): string {
 }
 
 function readAttachment(part: HistoryMessage['parts'][number], fallbackId: string): SavedAttachment | undefined {
-  if (part.type === 'source-url') return;
+  if (part.type !== 'file' && part.type !== 'text') return;
   const info = part.providerMetadata?.dsquick;
   const id = info?.id ?? fallbackId;
   const status = { type: 'complete' } as const;
@@ -69,11 +85,13 @@ function readAttachment(part: HistoryMessage['parts'][number], fallbackId: strin
 
 export function toThreadMessage({ id, role, parts, metadata }: HistoryMessage): ThreadMessageLike {
   const attachments: SavedAttachment[] = [];
-  const content: (TextMessagePart | SourceMessagePart)[] = [];
+  const content: (TextMessagePart | SourceMessagePart | ReasoningMessagePart)[] = [];
   parts.forEach((part, index) => {
     const file = role === 'user' && readAttachment(part, `${id}:${index}`);
     if (role === 'assistant' && part.type === 'source-url') {
       content.push({ type: 'source', sourceType: 'url', id: part.sourceId, url: part.url, title: part.title });
+    } else if (role === 'assistant' && part.type === 'reasoning') {
+      content.push({ type: 'reasoning', text: part.text });
     } else if (file) attachments.push(file);
     else if (part.type === 'text') content.push({ type: 'text', text: part.text });
   });

@@ -97,3 +97,16 @@ test('cited sources remain clickable through history, and invalid or duplicate U
     { type: 'source', sourceType: 'url', id: 'one', title: '来源', url: source.url },
   ]);
 });
+
+test('reasoning and per-request metadata survive storage without retaining opaque reasoning data', () => {
+  const metadata = { model: 'deepseek-flash', provider: 'deepseek', effort: 'high', durationMs: 42,
+    inputTokens: 200, outputTokens: 100, totalTokens: 300, cacheReadTokens: 150, cacheWriteTokens: 0, reasoningTokens: 75 };
+  const [saved] = stored([{ id: 'reasoned', role: 'assistant', parts: [
+    { type: 'reasoning', text: '  ' },
+    { type: 'reasoning', text: '有用的思考', providerMetadata: { opaque: { data: 'hidden' } } },
+    { type: 'text', text: '回答' },
+  ], metadata }]);
+  assert.deepEqual(saved.parts, [{ type: 'reasoning', text: '有用的思考' }, { type: 'text', text: '回答' }]);
+  assert.deepEqual(toThreadMessage(saved).content, saved.parts);
+  assert.deepEqual(toThreadMessage(saved).metadata.custom, metadata);
+});

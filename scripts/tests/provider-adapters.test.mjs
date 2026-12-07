@@ -228,3 +228,76 @@ for (const decision of ['approved', 'denied', 'disabled']) {
     else assert.doesNotMatch(input[toolOutput].output, /仅在审批后发送的选区/);
   });
 }
+
+test('DeepSeek gateway models get fallback thinking with catalog overrides and protocol-compatible streaming usage', async (t) => {
+  const connection = { provider: 'custom', model: 'deepseek/deepseek-v3.2' };
+  const options = { ...openai, connection, usePageSelection: false };
+  assert.deepEqual(thinkingLevels(connection, []), ['off', 'low', 'high', 'max']);
+  assert.deepEqual(thinkingLevels(connection, [{ id: connection.model, levels: ['medium'] }]), ['off', 'medium']);
+  const { readModelCatalog } = await server.ssrLoadModule('/extension/model-catalog.js');
+  assert.deepEqual(thinkingLevels(connection, readModelCatalog({ data: [{ id: connection.model, levels: [] }] })), ['off']);
+  assert.equal(thinkingLabel(connection.provider, 'off', connection.model), '快速回答');
+  const { isDeepSeekModel } = await server.ssrLoadModule('/extension/workspace/provider-capabilities.ts');
+  for (const model of ['deepseek-chat', 'deepseek-reasoner', 'deepseek-flash', 'deepseek-v4-pro', 'deepseek-v3', 'deepseek-r1', connection.model]) {
+    assert.equal(isDeepSeekModel(model), true, model);
+  }
+  assert.equal(isDeepSeekModel('constructor'), false);
+  assert.equal(isDeepSeekModel('deepseek/gpt-6-sol'), false);
+  fixtureStorage(t, { id: options.keyId, provider: 'custom', baseURL: options.baseURL, secret: 'fixture-key' });
+  const bodies = [];
+  let sentUsage;
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return responseStream([
+      { choices: [{ index: 0, delta: { reasoning_content: '思考' } }] },
+      { choices: [{ index: 0, delta: { content: '回答' }, finish_reason: 'stop' }] },
+      { choices: [], usage: sentUsage },
+    ]);
+  });
+  for (const [effort, usage] of [
+    ['off', undefined],
+    ['none', {}],
+    ['high', { prompt_tokens: 200, completion_tokens: 100, total_tokens: 300, prompt_cache_hit_tokens: 150,
+      prompt_tokens_details: { cache_write_tokens: 0 }, completion_tokens_details: { reasoning_tokens: 75 } }],
+    ['max', { total_tokens: 21 }],
+  ]) {
+    sentUsage = usage;
+    const transport = createTransport(() => ({ ...options, effort }));
+    const stream = await transport.sendMessages({ trigger: 'submit-message', chatId: 'fixture', messages: [
+      { id: 'q', role: 'user', parts: [{ type: 'text', text: '提问' }] },
+    ] });
+    let latest;
+    for await (const message of readUIMessageStream({ stream, terminateOnError: true })) latest = message;
+    const body = bodies.at(-1);
+    const thinking = effort === 'high' || effort === 'max';
+    assert.deepEqual(body.thinking, { type: thinking ? 'enabled' : 'disabled' });
+    assert.deepEqual(body.stream_options, { include_usage: true });
+    assert.equal(body.reasoning_effort, thinking ? effort : undefined);
+    const { metadata } = latest;
+    assert.equal(metadata.provider, 'custom');
+    assert.equal(metadata.model, connection.model);
+    assert.equal(metadata.effort, effort);
+    assert.ok(metadata.createdAt > 0);
+    assert.ok(metadata.durationMs >= 0);
+    assert.equal(metadata.inputTokens, usage?.prompt_tokens);
+    assert.equal(metadata.outputTokens, usage?.completion_tokens);
+    assert.equal(metadata.totalTokens, usage?.total_tokens);
+    assert.equal(metadata.cacheReadTokens, usage?.prompt_cache_hit_tokens);
+    assert.equal(metadata.cacheWriteTokens, usage?.prompt_tokens_details?.cache_write_tokens);
+    assert.equal(metadata.reasoningTokens, usage?.completion_tokens_details?.reasoning_tokens);
+  }
+});
+
+test('native adapter usage omits synthesized zeros while preserving explicitly reported zeros', async () => {
+  const { requestUsage } = await server.ssrLoadModule('/extension/workspace/request-usage.ts');
+  const empty = {
+    inputTokens: 0, outputTokens: 0, totalTokens: 0, raw: {},
+    inputTokenDetails: { cacheReadTokens: 0 }, outputTokenDetails: { reasoningTokens: 0 },
+  };
+  const unreported = requestUsage(empty, 'google');
+  assert.ok(Object.values(unreported).every((value) => value === undefined));
+  const actual = requestUsage({ ...empty, raw: { totalTokenCount: 0, cachedContentTokenCount: 0 } }, 'google');
+  assert.equal(actual.totalTokens, 0);
+  assert.equal(actual.cacheReadTokens, 0);
+  assert.equal(actual.reasoningTokens, undefined);
+});

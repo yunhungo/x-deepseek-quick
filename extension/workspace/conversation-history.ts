@@ -13,6 +13,7 @@ export const historyPrefix = 'workspaceConversation:';
 const fileMetadata = z.object({ dsquick: z.object({
   filename: z.string(), id: z.string().optional(), bytes: z.number().int().nonnegative().optional(), mime: z.string().optional(),
 }) });
+const tokenCount = z.number().int().nonnegative().optional().catch(undefined);
 export const messageMetadata = z.object({
   createdAt: z.number().int().positive().max(8640000000000000).optional(),
   contextStart: z.literal(true).optional(),
@@ -20,6 +21,15 @@ export const messageMetadata = z.object({
   searchRequested: z.literal(true).optional(),
   failure: z.string().max(400).optional(),
   outcome: z.enum(['length', 'stopped', 'interrupted', 'filtered']).optional(),
+  ...connectionSchema.partial().shape,
+  effort: thinkingLevelSchema.optional(),
+  durationMs: tokenCount,
+  inputTokens: tokenCount,
+  outputTokens: tokenCount,
+  totalTokens: tokenCount,
+  cacheReadTokens: tokenCount,
+  cacheWriteTokens: tokenCount,
+  reasoningTokens: tokenCount,
 });
 const textPart = z.object({
   type: z.literal('text'),
@@ -39,7 +49,11 @@ const sourcePart = z.object({
   url: z.url({ protocol: /^https?$/ }),
   title: z.string().optional(),
 });
-export const historyPart = z.union([textPart, imagePart, sourcePart]);
+const reasoningPart = z.object({
+  type: z.literal('reasoning'),
+  text: z.string().refine((text) => Boolean(text.trim())),
+});
+export const historyPart = z.union([textPart, imagePart, sourcePart, reasoningPart]);
 const historyMessage = z.object({
   id: z.string().min(1),
   role: z.enum(['user', 'assistant']),
@@ -61,6 +75,7 @@ const historyRecord = z.object({
 
 export type HistoryRecord = z.infer<typeof historyRecord>;
 export type HistoryMessage = z.infer<typeof historyMessage>;
+export type MessageMetadata = z.infer<typeof messageMetadata>;
 
 export function parseHistory(key: string, value: unknown) {
   if (!key.startsWith(historyPrefix)) return;

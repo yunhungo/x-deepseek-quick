@@ -8,6 +8,8 @@ import type { ChatTransport } from 'ai';
 import { loadApiConnection } from '@/extension/api-keys.js';
 import { contextMessages, lastUserIndex } from './request-context';
 import { requestError } from './request-error';
+import { requestUsage, usageFields } from './request-usage';
+import type { UsageField } from './request-usage';
 import { providerCapabilities, supportsPageSelection } from './provider-capabilities';
 import { createAgent } from './tool-loop-agent';
 import type { RequestOptions, WorkspaceMessage } from './tool-loop-agent';
@@ -46,6 +48,12 @@ export function createTransport(currentOptions: () => RequestOptions): ChatTrans
       if (!connection) throw new Error('API 配置或访问权限已变更，请检查聊天设置后重试。');
       try {
         const webSearch = options.webSearch && !unavailable;
+        let startedAt = Date.now();
+        let reportedTotal: number | undefined;
+        let completeTotals = true;
+        let sawStep = false;
+        const reportedFields = new Set<UsageField>();
+        const previous = messageOptions.messages.at(-1);
         return await new DirectChatTransport({
           agent: await createAgent({ ...options, webSearch }, connection.apiKey, () => {
             unavailable = true;
@@ -53,7 +61,38 @@ export function createTransport(currentOptions: () => RequestOptions): ChatTrans
           }),
           sendSources: true,
           messageMetadata: ({ part }) => {
-            if (part.type === 'start') return { createdAt: Date.now() };
+            if (part.type === 'start') {
+              startedAt = Date.now();
+              const { model, provider } = options.connection;
+              // A tool approval can resume on the same assistant message. The SDK merges metadata.
+              const reset: Partial<Record<UsageField | 'durationMs', null>> = {};
+              if (previous?.role === 'assistant' && previous.metadata) {
+                for (const field of usageFields) {
+                  if (previous.metadata[field] !== undefined) reset[field] = null;
+                }
+                if (previous.metadata.durationMs !== undefined) reset.durationMs = null;
+              }
+              return { ...reset, createdAt: startedAt, model, provider, effort: options.effort };
+            }
+            if (part.type === 'finish-step') {
+              sawStep = true;
+              const step = requestUsage(part.usage, options.connection.provider);
+              for (const field of usageFields) {
+                if (step[field] !== undefined) reportedFields.add(field);
+              }
+              if (step.totalTokens === undefined) completeTotals = false;
+              else reportedTotal = (reportedTotal ?? 0) + step.totalTokens;
+            }
+            if (part.type === 'finish') {
+              const usage = requestUsage(part.totalUsage, options.connection.provider);
+              if (sawStep) usage.totalTokens = completeTotals ? reportedTotal : undefined;
+              const tokens: Partial<Record<UsageField, number>> = {};
+              for (const field of usageFields) {
+                const value = usage[field];
+                if (value !== undefined && (!sawStep || reportedFields.has(field))) tokens[field] = value;
+              }
+              return { ...tokens, durationMs: Math.max(0, Date.now() - startedAt) };
+            }
             if (unavailable && part.type === 'start-step') return { searchUnavailable: true as const };
             if (part.type === 'tool-call' && part.toolName === 'web_search') return { searchRequested: true as const };
           },

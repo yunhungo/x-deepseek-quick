@@ -9,7 +9,7 @@ import type { ProviderId } from '@/extension/api-providers.js';
 import { modelIdPattern } from '@/extension/model-catalog.js';
 import type { DiscoveredModel } from '@/extension/model-catalog.js';
 
-import { thinkingControls } from './provider-capabilities';
+import { isDeepSeekModel, thinkingControls } from './provider-capabilities';
 
 export { openAIReasoning, supportsFastMode, supportsWebSearch } from './provider-capabilities';
 
@@ -37,10 +37,11 @@ export function thinkingLevels(connection: Connection, catalog: DiscoveredModel[
     const parsed = thinkingLevelSchema.safeParse(level);
     return parsed.success && parsed.data !== 'off' ? [parsed.data] : [];
   }) ?? [];
-  if (reported.length) return ['off', ...reported];
+  if (reported.length || found?.levelsExplicitlyEmpty) return ['off', ...reported];
   return ['off', ...controls.fallback(model)];
 }
 
-export function thinkingLabel(provider: ProviderId, effort: ThinkingLevel) {
+export function thinkingLabel(provider: ProviderId, effort: ThinkingLevel, model = '') {
+  if (effort === 'off' && (provider === 'deepseek' || isDeepSeekModel(model))) return '快速回答';
   return effort === 'off' ? thinkingControls[provider]?.offLabel ?? thinkingLabels.off : thinkingLabels[effort];
 }

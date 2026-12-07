@@ -3,12 +3,12 @@
  * @description 解析 API 返回的聊天模型和思考级别
  * @author yunhungo
  */
-import { apiProviders } from './api-providers.js';
+import { apiProviders, presetModels } from './api-providers.js';
 
 export const modelIdPattern = /^[\w./:@+-]{1,200}$/;
 const effortLevels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
-/** @typedef {{id: string, label: string, levels: string[]}} DiscoveredModel */
+/** @typedef {{id: string, label: string, levels: string[], levelsExplicitlyEmpty?: true}} DiscoveredModel */
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
@@ -35,12 +35,13 @@ export function readModelCatalog(value) {
 
     const name = item.display_name ?? item.name;
     const label = typeof name === 'string' ? name.trim().slice(0, 120) : '';
-    const supported = isRecord(item.effort) ? item.effort.supported_levels : undefined;
+    const supported = (isRecord(item.effort) ? item.effort.supported_levels : undefined) ?? item.levels;
     // Intersect with known levels while retaining the service's order.
     /** @type {unknown[]} */
     const levels = Array.isArray(supported) ? supported : [];
     const validLevels = levels.filter((level) => typeof level === 'string' && effortLevels.includes(level));
-    models.set(item.id, { id: item.id, label: label || item.id, levels: [...new Set(validLevels)] });
+    models.set(item.id, { id: item.id, label: label || item.id, levels: [...new Set(validLevels)],
+      ...(Array.isArray(supported) && supported.length === 0 && { levelsExplicitlyEmpty: true }) });
     if (models.size >= 500) break;
   }
   return [...models.values()];
@@ -84,4 +85,25 @@ export const modelListProtocols = {
 /** @param {import('./api-providers.js').ProviderId} provider @param {unknown} payload */
 export function readModelPage(provider, payload) {
   return modelListProtocols[apiProviders[provider]?.modelList ?? 'bearer'].readPage(payload);
+}
+
+/**
+ * @param {import('./api-providers.js').ProviderId} provider
+ * @param {DiscoveredModel[]} catalog
+ * @param {string[]} [manualModels]
+ * @returns {DiscoveredModel[]}
+ */
+export function mergeModelCatalog(provider, catalog, manualModels = []) {
+  const models = new Map();
+  for (const entry of [...catalog, ...presetModels(provider), ...manualModels.map((id) => ({ id, label: id, levels: [] }))]) {
+    if (!models.has(entry.id)) models.set(entry.id, entry);
+  }
+  return [...models.values()];
+}
+
+/** @param {unknown} values @returns {string[]} */
+export function normalizeManualModels(values) {
+  return Array.isArray(values)
+    ? [...new Set(values.filter((id) => typeof id === 'string' && modelIdPattern.test(id)))]
+    : [];
 }

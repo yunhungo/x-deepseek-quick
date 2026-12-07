@@ -5,14 +5,18 @@
  */
 import { apiAccess, apiFetch, chatStore, watchApiAccess, watchStorage } from './chat-host.js';
 import { chatIcon, isChatId, legacyChatId } from './workspace-service.js';
-import { modelIdPattern, modelListProtocols, readModelPage } from './model-catalog.js';
+import { mergeModelCatalog, modelIdPattern, modelListProtocols, normalizeManualModels, readModelPage } from './model-catalog.js';
+import { normalizePricing } from './model-pricing.js';
 import { apiProviders, isProvider } from './api-providers.js';
 
 export { apiProviders, isProvider };
 
 /** @typedef {import('./api-providers.js').ProviderId} ProviderId */
 /** @typedef {import('./model-catalog.js').DiscoveredModel} DiscoveredModel */
-/** @typedef {{id: string, name?: string, iconSrc: string, model: string, catalog?: DiscoveredModel[], provider: ProviderId, baseURL?: string, secret: string, created: number}} ChatRecord */
+/** @typedef {import('./model-pricing.js').ModelPricing} ModelPricing */
+/** @typedef {{id: string, name?: string, iconSrc: string, model: string, catalog?: DiscoveredModel[],
+ * manualModels?: string[], pricing?: Record<string, ModelPricing>, provider: ProviderId, baseURL?: string,
+ * secret: string, created: number}} ChatRecord */
 const storeName = 'chats';
 const revisionKey = 'workspaceChatRevision';
 const validSecret = /^[\x21-\x7e]{1,512}$/;
@@ -150,10 +154,13 @@ async function inStore(mode, get) {
 /** @param {ChatRecord} record */
 function publicProfile(record) {
   const { id, provider, iconSrc, secret } = record;
-  const catalog = record.catalog ?? [];
+  const discoveredModels = record.catalog ?? [];
+  const manualModels = normalizeManualModels(record.manualModels);
+  const pricing = normalizePricing(record.pricing);
+  const catalog = mergeModelCatalog(provider, discoveredModels, manualModels);
   const model = record.model || (secret && apiProviders[provider].legacyModel) || '';
   const title = catalog.find((item) => item.id === model)?.label || model || apiProviders[provider].label;
-  return { id, provider, iconSrc, model, catalog, name: title, hasKey: Boolean(secret),
+  return { id, provider, iconSrc, model, catalog, discoveredModels, manualModels, pricing, name: title, hasKey: Boolean(secret),
     baseURL: resolveApiBaseURL(provider, record.baseURL) };
 }
 
@@ -256,8 +263,9 @@ export async function discoverModels({ id, provider, baseURL: address, secret },
   return Array.from(models.values()).slice(0, 500);
 }
 
-/** @param {{id?: string, provider: ProviderId, baseURL?: string, model: string, catalog: DiscoveredModel[], iconSrc: string, secret: string, keyless?: boolean}} values */
-export async function saveChat({ id, provider, baseURL: address, model, catalog, iconSrc, secret, keyless = false }) {
+/** @param {{id?: string, provider: ProviderId, baseURL?: string, model: string, catalog: DiscoveredModel[],
+ * manualModels?: string[], pricing?: Record<string, ModelPricing>, iconSrc: string, secret: string, keyless?: boolean}} values */
+export async function saveChat({ id, provider, baseURL: address, model, catalog, manualModels, pricing, iconSrc, secret, keyless = false }) {
   const baseURL = requireApiBaseURL(provider, address);
   const { keyRequired } = apiProviders[provider];
   model = model.trim();
@@ -265,6 +273,7 @@ export async function saveChat({ id, provider, baseURL: address, model, catalog,
   if (!modelIdPattern.test(model)) throw new Error('请选择模型或输入有效的模型 ID。');
   if ((secret || (!id && keyRequired)) && !validSecret.test(secret))
     throw new Error('请输入有效的 API Key。');
+  const prices = pricing === undefined ? undefined : normalizePricing(pricing, true);
   await authorize(baseURL);
   const chatId = id ?? `workspace:${crypto.randomUUID()}`;
   const saved = await inStore('readwrite', (store, done) => {
@@ -276,6 +285,8 @@ export async function saveChat({ id, provider, baseURL: address, model, catalog,
       const key = secret || (sameConnection ? previous.secret : '');
       if (!key && (keyRequired || (previous?.secret && !keyless))) { done(false); return; }
       store.put({ id: chatId, provider, baseURL, model, catalog, iconSrc: chatIcon(iconSrc), secret: key,
+        manualModels: normalizeManualModels(manualModels ?? previous?.manualModels),
+        pricing: prices ?? normalizePricing(previous?.pricing),
         created: previous?.created ?? Date.now() });
       done(true);
     };
