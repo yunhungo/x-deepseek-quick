@@ -12,6 +12,8 @@ import { ModelMenu } from '@/extension/workspace/ModelMenu/ModelMenu';
 import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
 import { ChatAttachment } from '@/extension/workspace/ChatAttachment/ChatAttachment';
 import { ThinkingControl } from '@/extension/workspace/ThinkingControl/ThinkingControl';
+import { SessionUsagePopover } from '@/extension/workspace/SessionUsagePopover/SessionUsagePopover';
+import type { SessionUsage } from '@/extension/workspace/session-usage';
 import './ChatComposer.scss';
 
 type Props = {
@@ -30,6 +32,7 @@ type Props = {
   locked: boolean;
   running: boolean;
   status: string;
+  sessionUsage: SessionUsage;
   initialDraft?: Draft;
   toolbarActions: Element | null;
   onDraftChange: (draft: Draft) => void;
@@ -40,7 +43,7 @@ type Props = {
 };
 
 export const ChatComposer = memo(function ChatComposer({ profileId, connection, preferred, catalog, levels, effort, connected, locked, running, status, initialDraft, onDraftChange, toolbarActions,
-  canSearch, webSearch, onSearchChange, onSettings, onModelChange, onEffortChange, canAccelerate, serviceTier, onServiceTierChange }: Props) {
+  canSearch, webSearch, onSearchChange, onSettings, onModelChange, onEffortChange, canAccelerate, serviceTier, onServiceTierChange, sessionUsage }: Props) {
   const aui = useAui();
   const text = useAuiState((state) => state.composer.text);
   const attachments = useAuiState((state) => state.composer.attachments);
@@ -96,6 +99,7 @@ export const ChatComposer = memo(function ChatComposer({ profileId, connection, 
         </button>}
         <ThinkingControl profileId={profileId} connection={connection} levels={levels} effort={effort}
           disabled={locked || !connected} onChange={onEffortChange} />
+        {sessionUsage.replyCount > 0 && <SessionUsagePopover usage={sessionUsage} onOpenSettings={onSettings} />}
         {(attachmentError || status) && <span className='composer-status' role='status'>{attachmentError || status}</span>}
         <div className='composer-actions'>
           <ModelMenu connection={connection} preferred={preferred} catalog={catalog} disabled={locked}

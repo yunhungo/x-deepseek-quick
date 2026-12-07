@@ -28,7 +28,7 @@ export const MessageUsagePopover = memo(function MessageUsagePopover({ info, pri
   const resolved = model ? resolvePricing(model, pricing) : undefined;
   const rate = resolved?.pricing;
   const cost = rate && hasUsage ? calculateUsageCost(info, rate) : undefined;
-  const money = (amount: number) => rate ? formatAmount(amount, rate.currency) : '';
+  const money = (amount: number) => rate ? formatAmount(amount) : '';
   const effortLabel = effort && (provider ? thinkingLabel(provider, effort, model) : thinkingLabels[effort]);
 
   return <Popover.Root open={open} onOpenChange={setOpen}>

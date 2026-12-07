@@ -587,9 +587,9 @@
 }
 .chat-model-pricing h3 { margin: 0; font-size: 12px; font-weight: 650; }
 .chat-model-pricing small { color: var(--service-muted); }
-.chat-price-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.chat-price-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .chat-price-grid label { display: grid; gap: 2px; }
-.chat-settings-fields .chat-price-grid :is(input, select) {
+.chat-settings-fields .chat-price-grid input {
   inline-size: 100%;
   block-size: 30px;
   padding: 0 7px;

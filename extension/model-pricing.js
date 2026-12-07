@@ -5,7 +5,7 @@
  */
 import { modelIdPattern } from './model-catalog.js';
 
-/** @typedef {{currency: 'CNY' | 'USD', inputPerMillion: number, outputPerMillion: number, cacheReadPerMillion?: number}} ModelPricing */
+/** @typedef {{currency: 'CNY', inputPerMillion: number, outputPerMillion: number, cacheReadPerMillion?: number}} ModelPricing */
 
 // V4 uses the published peak rates; the retired aliases retain their V3.2 reference.
 // https://api-docs.deepseek.com/zh-cn/quick_start/pricing/
@@ -36,9 +36,9 @@ function validRate(value) {
 export function normalizeModelPricing(value) {
   if (!record(value)) return;
   const { currency, inputPerMillion, outputPerMillion, cacheReadPerMillion } = value;
-  if ((currency !== 'CNY' && currency !== 'USD') || !validRate(inputPerMillion) || !validRate(outputPerMillion)) return;
+  if ((currency !== undefined && currency !== 'CNY' && currency !== 'USD') || !validRate(inputPerMillion) || !validRate(outputPerMillion)) return;
   if (cacheReadPerMillion !== undefined && !validRate(cacheReadPerMillion)) return;
-  return { currency, inputPerMillion, outputPerMillion, ...(cacheReadPerMillion !== undefined && { cacheReadPerMillion }) };
+  return { currency: 'CNY', inputPerMillion, outputPerMillion, ...(cacheReadPerMillion !== undefined && { cacheReadPerMillion }) };
 }
 
 /** @param {unknown} value @param {boolean} [strict] @returns {Record<string, ModelPricing>} */

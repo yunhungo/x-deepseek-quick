@@ -36,6 +36,6 @@ export function calculateUsageCost(usage: Pick<MessageMetadata, 'inputTokens' | 
 }
 
 const amountFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 12 });
-export function formatAmount(value: number, currency: ModelPricing['currency']) {
-  return (currency === 'CNY' ? '¥' : '$') + amountFormat.format(value);
+export function formatAmount(value: number) {
+  return '¥' + amountFormat.format(value);
 }

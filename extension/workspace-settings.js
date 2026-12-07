@@ -48,7 +48,7 @@ export function mountWorkspaceSettings(root, refresh) {
   const title = dialog.querySelector('#chat-settings-title');
   const form = dialog.querySelector('form');
   const fields = form.querySelector('fieldset');
-  const { baseURL, secret, model, currency, inputRate, outputRate, cacheRate } = form.elements;
+  const { baseURL, secret, model, inputRate, outputRate, cacheRate } = form.elements;
   const addressField = dialog.querySelector('#chat-api-address-field');
   const optionalKey = dialog.querySelector('#chat-key-optional');
   const keyless = dialog.querySelector('#chat-keyless');
@@ -151,7 +151,6 @@ export function mountWorkspaceSettings(root, refresh) {
     priceModel = selected;
     const configured = prices.get(selected);
     const preset = presetPricing(selected);
-    currency.value = configured?.currency ?? preset?.currency ?? 'USD';
     inputRate.value = configured?.inputPerMillion ?? '';
     outputRate.value = configured?.outputPerMillion ?? '';
     cacheRate.value = configured?.cacheReadPerMillion ?? '';
@@ -159,14 +158,14 @@ export function mountWorkspaceSettings(root, refresh) {
     outputRate.placeholder = preset?.outputPerMillion ?? '';
     cacheRate.placeholder = preset?.cacheReadPerMillion ?? '';
     priceReference.hidden = !preset;
-    priceReference.textContent = preset ? `预设参考价 · ${preset.currency}` : '';
+    priceReference.textContent = preset ? '预设参考价（人民币）' : '';
   }
 
   function editPrice() {
     if (pricePanel.hidden) return;
     if (!inputRate.value && !outputRate.value && !cacheRate.value) prices.delete(priceModel);
     else prices.set(priceModel, {
-      currency: currency.value,
+      currency: 'CNY',
       inputPerMillion: inputRate.value === '' ? undefined : inputRate.valueAsNumber,
       outputPerMillion: outputRate.value === '' ? undefined : outputRate.valueAsNumber,
       cacheReadPerMillion: cacheRate.value === '' ? undefined : cacheRate.valueAsNumber,

@@ -67,3 +67,7 @@
   .composer-toolbar .search-toggle { inline-size: 30px; padding: 0; }
   .search-toggle span { display: none; }
 }
+@media (max-width: 380px) {
+  .chat-composer { padding-inline: 7px; }
+  .composer-toolbar .model-menu-trigger { padding-inline: 0; gap: 3px; }
+}

@@ -1,0 +1,25 @@
+/*
+ * @created 2026-12-07
+ * @description 对齐会话消耗图标按钮并紧凑排版累计用量与资费
+ * @author yunhungo
+ */
+.composer-toolbar > .session-usage-trigger {
+  flex: 0 0 30px;
+  inline-size: 30px;
+  padding: 0;
+  border-color: var(--line);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+
+  .workspace-icon { inline-size: 15px; block-size: 15px; }
+  &[data-state='open'] { background: var(--selected); border-color: var(--accent-line); color: var(--accent-text); }
+}
+.message-usage-card.session-usage-card {
+  inline-size: min(308px, calc(100vw - 20px));
+  max-block-size: var(--radix-popover-content-available-height, 65dvh);
+  .session-usage-overview { margin: 0; }
+  .usage-unit-rates { margin-block-start: 2px; }
+  .session-usage-models { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+  .session-usage-models dt { overflow-wrap: anywhere; }
+  .session-usage-configure { margin-block-start: 5px; }
+}
