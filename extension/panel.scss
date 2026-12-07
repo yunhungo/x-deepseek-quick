@@ -227,20 +227,12 @@ iframe[hidden] {
 #workspace-actions > :not([hidden]) {
   display: contents;
 }
-.workspace-page .workspace-icon {
-  width: 18px;
-  height: 18px;
-}
 .icon-button[aria-pressed='true'] {
   background: var(--hover);
   color: var(--service-focus);
 }
 #pin[aria-pressed='true'] .ui-icon {
   fill: currentColor;
-}
-.workspace-page:disabled {
-  opacity: .55;
-  cursor: default;
 }
 #toolbar {
   gap: 3px;

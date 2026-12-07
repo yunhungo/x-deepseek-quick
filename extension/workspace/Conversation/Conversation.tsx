@@ -9,12 +9,11 @@ import { useChat } from '@ai-sdk/react';
 import * as Popover from '@radix-ui/react-popover';
 import { isToolUIPart, lastAssistantMessageIsCompleteWithApprovalResponses } from 'ai';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { createTransport } from '@/extension/workspace/agent';
 import type { WorkspaceMessage } from '@/extension/workspace/agent';
 import { supportsFastMode, supportsWebSearch, thinkingLevels } from '@/extension/workspace/config';
 import type { Connection, ServiceTier, ThinkingLevel } from '@/extension/workspace/config';
-import { isThinking, supportsPageSelection } from '@/extension/workspace/provider-capabilities';
+import { isThinking } from '@/extension/workspace/provider-capabilities';
 import type { DiscoveredModel } from '@/extension/model-catalog.js';
 import { saveHistory } from '@/extension/workspace/conversation-history';
 import type { HistoryRecord } from '@/extension/workspace/conversation-history';
@@ -70,7 +69,6 @@ export default function Conversation({ id, entry, connection, preferred, profile
   initialDraft, onDraftChange, onModelChange, onOpenSettings, onNew, onSelect, onDelete }: Props) {
   const [chosenEffort, setEffort] = useState<ThinkingLevel>(entry?.effort ?? 'off');
   const [chosenTier, setServiceTier] = useState<ServiceTier>(entry?.serviceTier ?? 'auto');
-  const [selectionEnabled, setSelectionEnabled] = useState(false);
   const [searchEnabled, setSearchEnabled] = useState(entry?.webSearch ?? true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -88,13 +86,11 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const canAccelerate = supportsFastMode(connection);
   const serviceTier = canAccelerate ? chosenTier : 'auto';
   const thinking = isThinking(effort);
-  const canSelectPage = supportsPageSelection(connection.provider, effort);
   const canSearch = supportsWebSearch(connection);
   const webSearch = canSearch && searchEnabled;
-  const usePageSelection = canSelectPage && selectionEnabled;
   const currentRequest = useMemo(() => ({
-    connection, source, effort, serviceTier, webSearch, usePageSelection, keyId: profile.id, baseURL: profile.baseURL,
-  }), [connection, source, effort, serviceTier, webSearch, usePageSelection, profile.id, profile.baseURL]);
+    connection, source, effort, serviceTier, webSearch, usePageSelection: false, keyId: profile.id, baseURL: profile.baseURL,
+  }), [connection, source, effort, serviceTier, webSearch, profile.id, profile.baseURL]);
   const request = useRef(currentRequest);
   useLayoutEffect(() => { request.current = currentRequest; }, [currentRequest]);
   const [transport] = useState(() => createTransport(() => request.current));
@@ -203,10 +199,6 @@ export default function Conversation({ id, entry, connection, preferred, profile
     setSearchEnabled(enabled);
     void persist(messagesForActions.current, enabled);
   }, [persist, transport]);
-  const changeEffort = useCallback((level: ThinkingLevel) => {
-    setEffort(level);
-    if (!supportsPageSelection(connection.provider, level)) setSelectionEnabled(false);
-  }, [connection.provider]);
   const openSettingsFromHistory = useCallback(() => {
     setHistoryOpen(false);
     onOpenSettings();
@@ -249,14 +241,6 @@ export default function Conversation({ id, entry, connection, preferred, profile
     onCancel: chat.stop,
     adapters,
   });
-  const selectionAction = source && (
-    <button type='button' className={toolbarActions ? 'icon-button workspace-page' : 'conversation-source quiet-control'}
-      aria-label='引用网页选区' aria-pressed={usePageSelection}
-      title={canSelectPage ? `分析 ${source.host} 中选中的文字` : '切换到默认或关闭思考后可使用网页选区'}
-      disabled={locked || !canSelectPage} onClick={() => setSelectionEnabled((enabled) => !enabled)}>
-      <WorkspaceIcon name='quote' />{!toolbarActions && <span>网页选区</span>}
-    </button>
-  );
   const updatedTimes = useMemo(() => new Map(history.map((row) => [row.id, row.updated])), [history]);
   const sidebar = { updatedTimes, locked, error: historyError, onSettings: onOpenSettings };
 
@@ -281,7 +265,6 @@ export default function Conversation({ id, entry, connection, preferred, profile
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      {selectionAction && toolbarActions && createPortal(selectionAction, toolbarActions)}
       <HistorySwitcher current={id} history={history} toolbar={toolbarActions}
         locked={locked || Boolean(saveError)} onSelect={onSelect} onNew={onNew} />
       <ConversationSidebar profile={profile} {...sidebar} />
@@ -296,7 +279,6 @@ export default function Conversation({ id, entry, connection, preferred, profile
               <ConversationSidebar {...sidebar} onSettings={openSettingsFromHistory} />
             </Popover.Content>
           </Popover.Root>
-          {!toolbarActions && selectionAction}
         </header>
       } composer={
           <ChatComposer profileId={profile.id} toolbarActions={toolbarActions} connection={connection} preferred={preferred}
@@ -305,7 +287,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
             canSearch={canSearch} webSearch={webSearch} onSearchChange={changeSearch}
             locked={locked} running={running} status={status} onSettings={onOpenSettings}
             initialDraft={restoredDraft} onDraftChange={onDraftChange}
-            onModelChange={onModelChange} onEffortChange={changeEffort} sessionUsage={sessionUsage} />
+            onModelChange={onModelChange} onEffortChange={setEffort} sessionUsage={sessionUsage} />
       }>
             {pageTools.map((part) => <ToolActivity key={part.toolCallId} part={part} source={source} canRespond={!running && !saving}
               onApproval={(approvalId, approved) => { void chat.addToolApprovalResponse({ id: approvalId, approved }); }} />)}

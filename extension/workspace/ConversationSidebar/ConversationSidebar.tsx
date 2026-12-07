@@ -53,9 +53,11 @@ export const ConversationSidebar = memo(function ConversationSidebar({ profile, 
         </div>
       </ThreadListPrimitive.Root>
       {error && <p className='sidebar-error error' role='alert'>{error}</p>}
-      <button type='button' className='sidebar-settings quiet-control' disabled={locked} onClick={onSettings}>
-        <WorkspaceIcon name='settings' />编辑聊天
-      </button>
+      <div className='sidebar-footer'>
+        <button type='button' className='sidebar-settings quiet-control' disabled={locked} onClick={onSettings}>
+          <WorkspaceIcon name='settings' />编辑聊天
+        </button>
+      </div>
     </aside>
   );
 });

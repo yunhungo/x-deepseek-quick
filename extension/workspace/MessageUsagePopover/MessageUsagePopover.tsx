@@ -10,6 +10,7 @@ import type { MessageMetadata } from '@/extension/workspace/conversation-history
 import { calculateUsageCost, formatAmount, resolvePricing } from '@/extension/workspace/pricing';
 import type { ModelPricing } from '@/extension/workspace/pricing';
 import { usageFields } from '@/extension/workspace/request-usage';
+import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
 import './MessageUsagePopover.scss';
 
 type Props = {
@@ -32,11 +33,14 @@ export const MessageUsagePopover = memo(function MessageUsagePopover({ info, pri
   const effortLabel = effort && (provider ? thinkingLabel(provider, effort, model) : thinkingLabels[effort]);
 
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger className='message-usage-trigger quiet-control' aria-label='查看请求情况'>情况</Popover.Trigger>
+    <Popover.Trigger className='message-usage-trigger icon-control quiet-control'
+      aria-label='查看请求消耗' title='查看请求消耗'>
+      <WorkspaceIcon name='usage' />
+    </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className='message-usage-card' aria-label='请求情况'
+      <Popover.Content className='message-usage-card' aria-label='请求消耗'
         side='top' align='start' sideOffset={7} collisionPadding={10}>
-        <h3>请求情况</h3>
+        <h3>请求消耗</h3>
         <dl className='usage-rows'>
           <dt>模型</dt><dd>{model ?? '未记录'}</dd>
           {effortLabel && <><dt>思考模式</dt><dd>{effortLabel}</dd></>}

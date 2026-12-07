@@ -4,12 +4,13 @@
  * @author yunhungo
  */
 .message-meta .message-usage-trigger {
+  inline-size: 26px;
   min-block-size: 26px;
   block-size: 26px;
-  padding: 0 7px;
-  font-size: 11px;
+  padding: 0;
   color: inherit;
 }
+.message-usage-trigger .workspace-icon { inline-size: 14px; block-size: 14px; }
 .message-usage-trigger[data-state='open'] { background: var(--hover); color: var(--ink); }
 .message-usage-card {
   z-index: 25;
