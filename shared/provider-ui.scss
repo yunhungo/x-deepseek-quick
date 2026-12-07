@@ -354,6 +354,7 @@
   overscroll-behavior: contain;
 }
 #chat-settings::backdrop { background: var(--service-scrim); }
+#chat-settings button { user-select: none; }
 .chat-settings-fields {
   display: grid;
   gap: var(--dialog-field-gap);
@@ -428,7 +429,7 @@
   white-space: nowrap;
 }
 #get-models:not(:disabled) { color: var(--service-focus); }
-.chat-settings-fields :is(input, .chat-settings-trigger) {
+.chat-settings-fields :is(input, select) {
   inline-size: 100%;
   block-size: var(--dialog-control-height);
   min-inline-size: 0;
@@ -439,54 +440,23 @@
   color: var(--service-text);
   font: inherit;
 }
-.chat-settings-trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  text-align: start;
-  cursor: pointer;
-  user-select: none;
+#chat-api-provider, #chat-model-picker { cursor: pointer; user-select: none; }
+.chat-select-wrap { position: relative; display: block; min-inline-size: 0; }
+.chat-select-wrap::after {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 12px;
+  inline-size: 6px;
+  block-size: 6px;
+  border: solid var(--service-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+  content: '';
 }
 .chat-keyless { display: flex; align-items: center; gap: 6px; }
 .chat-settings-fields .chat-keyless input { inline-size: 14px; block-size: 14px; margin: 0; }
-.chat-settings-trigger > span:first-child,
-.chat-settings-option > span:first-child {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chat-settings-trigger[data-placeholder] { color: var(--service-muted); }
-.chat-settings-trigger .workspace-icon,
-.chat-settings-menu .workspace-icon { display: block; inline-size: 15px; block-size: 15px; }
-.chat-settings-trigger .workspace-icon { color: var(--service-muted); }
-.chat-settings-menu {
-  inline-size: var(--radix-select-trigger-width);
-  max-block-size: min(260px, var(--radix-select-content-available-height));
-  padding: 4px;
-  overflow: hidden;
-  border: 1px solid var(--dialog-rule);
-  border-radius: 9px;
-  background: var(--service-dialog);
-  color: var(--service-text);
-  box-shadow: var(--service-shadow);
-}
-.chat-settings-option {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 15px;
-  align-items: center;
-  gap: 8px;
-  min-block-size: 32px;
-  padding: 4px 8px;
-  border-radius: 5px;
-  outline: none;
-  cursor: pointer;
-  user-select: none;
-}
-.chat-settings-option[data-highlighted] { background: var(--service-hover); }
-.chat-settings-option[data-state='checked'] .workspace-icon { color: var(--service-focus); }
-.chat-settings-fields :is(input, button):focus-visible {
+.chat-settings-fields :is(input, select, button):focus-visible {
   outline: 1px solid var(--service-focus);
   outline-offset: -1px;
 }
@@ -576,4 +546,64 @@
 }
 [data-surface='browser'] .service-option:focus-visible {
   outline-width: 1px;
+}
+
+.chat-model-add { display: flex; align-items: center; gap: 6px; }
+.chat-model-add button {
+  flex: 0 0 auto;
+  block-size: var(--dialog-control-height);
+  padding-inline: 10px;
+  border: 1px solid var(--dialog-rule);
+  border-radius: 7px;
+  background: var(--service-field);
+  color: var(--service-focus);
+  white-space: nowrap;
+}
+.chat-model-add button:hover:enabled { background: var(--service-hover); }
+#chat-manual-models {
+  display: grid;
+  max-block-size: 103px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#chat-manual-models li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-inline: 7px 0;
+  border-block-end: 1px solid var(--dialog-rule);
+}
+#chat-manual-models li span { overflow-wrap: anywhere; font-size: 12px; }
+#chat-manual-models li button { flex-shrink: 0; }
+.chat-model-pricing {
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--dialog-rule);
+  border-radius: 9px;
+  background: var(--service-field);
+}
+.chat-model-pricing h3 { margin: 0; font-size: 12px; font-weight: 650; }
+.chat-model-pricing small { color: var(--service-muted); }
+.chat-price-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.chat-price-grid label { display: grid; gap: 2px; }
+.chat-settings-fields .chat-price-grid :is(input, select) {
+  inline-size: 100%;
+  block-size: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--dialog-rule);
+  border-radius: 6px;
+  background: var(--service-dialog);
+  color: var(--service-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.chat-settings-fields .chat-select-wrap > select {
+  display: block;
+  appearance: none;
+  padding-inline-end: 28px;
+  cursor: pointer;
+  user-select: none;
 }

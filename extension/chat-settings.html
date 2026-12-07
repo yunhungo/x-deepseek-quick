@@ -16,7 +16,7 @@
       </header>
       <div class="chat-settings-field">
         <label for="chat-api-provider">API 接口</label>
-        <div id="chat-api-picker"></div>
+        <div class="chat-select-wrap"><select id="chat-api-provider"></select></div>
       </div>
       <div class="chat-settings-field" id="chat-api-address-field">
         <label for="chat-api-address">API Base URL</label>
@@ -37,9 +37,27 @@
             <button type="button" id="get-models" class="settings-text-button">获取模型</button>
           </div>
         </div>
-        <div id="chat-model-options" hidden></div>
+        <div id="chat-model-select" class="chat-select-wrap" hidden><select id="chat-model-picker"></select></div>
         <input id="chat-model-id" name="model" type="text" maxlength="200" autocomplete="off" spellcheck="false" required />
+        <div class="chat-model-add">
+          <input id="chat-add-model-id" type="text" maxlength="200" placeholder="输入模型 ID"
+            aria-label="要添加的模型 ID" autocomplete="off" spellcheck="false" />
+          <button id="chat-add-model" type="button" class="settings-text-button">添加模型</button>
+        </div>
+        <ul id="chat-manual-models" aria-label="手动添加的模型" hidden></ul>
       </div>
+      <section id="chat-model-pricing" class="chat-settings-field chat-model-pricing" aria-labelledby="chat-model-pricing-title" hidden>
+        <h3 id="chat-model-pricing-title">模型价格（每百万 Token）</h3>
+        <div class="chat-price-grid">
+          <label>币种<span class="chat-select-wrap">
+            <select name="currency"><option value="CNY">¥ CNY</option><option value="USD">$ USD</option></select>
+          </span></label>
+          <label>输入<input name="inputRate" type="number" min="0" step="any" inputmode="decimal" /></label>
+          <label>输出<input name="outputRate" type="number" min="0" step="any" inputmode="decimal" /></label>
+          <label>缓存命中（选填）<input name="cacheRate" type="number" min="0" step="any" inputmode="decimal" /></label>
+        </div>
+        <small id="chat-price-reference" hidden></small>
+      </section>
       <p class="settings-field-error" role="alert"></p>
       <footer class="chat-settings-actions">
         <button type="button" class="settings-text-button api-key-cancel">取消</button>

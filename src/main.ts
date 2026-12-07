@@ -7,7 +7,6 @@ import './chat-host';
 import { listChats, watchChats } from '@/extension/api-keys.js';
 import chatDialog from '@/extension/chat-settings.html?raw';
 import { mountWorkspaceSettings } from '@/extension/workspace-settings.js';
-import { mountSettingsSelect } from '@/extension/workspace/SettingsSelect/SettingsSelect';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { mountShortcutSettings } from './shortcut-settings';
@@ -60,7 +59,7 @@ async function init() {
   const [, shortcut, launch, registered, , pin, pinRegistered] = await invoke<Preferences>('get_service_preferences');
   mountShortcutSettings({ shortcut, launch, registered, pin, pinRegistered, isMac });
 
-  const editChat = mountWorkspaceSettings(document, refresh, mountSettingsSelect);
+  const editChat = mountWorkspaceSettings(document, refresh);
   async function refresh() {
     const profiles = await listChats();
     await invoke('sync_api_chats', { chats: profiles.map(({ id, name }) => ({ id, name })) });

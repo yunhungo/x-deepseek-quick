@@ -14,7 +14,7 @@ const output = new URL('../extension/dist/', import.meta.url);
 // Extension CSP permits local stylesheets. Extract the library's FileCard CSS at build time.
 await mkdir(new URL('icons/', output), { recursive: true });
 // Remove the retired debugger module from this fixed build output.
-await Promise.all(['accessibility.js', 'api-key-settings.js', 'switcher.js', 'switcher.html'].map((file) =>
+await Promise.all(['accessibility.js', 'api-key-settings.js', 'switcher.js', 'switcher.html', 'workspace-assets/SettingsSelect.js'].map((file) =>
   rm(new URL(file, output), { force: true })));
 for (const file of [
   'manifest.json',
@@ -75,7 +75,7 @@ const sourceStyles = compile(
 await writeFile(
   new URL('source.js', output),
   sourceScript.replace(
-    "'__DSQUICK_SOURCE_STYLE__'",
+    '\'__DSQUICK_SOURCE_STYLE__\'',
     JSON.stringify(sourceStyles),
   ),
 );
@@ -123,10 +123,7 @@ await build({
     target: 'chrome116',
     rolldownOptions: {
       preserveEntrySignatures: 'exports-only',
-      input: [
-        fileURLToPath(new URL('workspace.html', extensionRoot)),
-        fileURLToPath(new URL('workspace/SettingsSelect/SettingsSelect.tsx', extensionRoot)),
-      ],
+      input: fileURLToPath(new URL('workspace.html', extensionRoot)),
       output: {
         entryFileNames: 'workspace-assets/[name].js',
         chunkFileNames: 'workspace-assets/[name].js',
