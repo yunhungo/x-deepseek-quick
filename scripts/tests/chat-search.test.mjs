@@ -15,6 +15,7 @@ const server = await createServer({
 });
 after(() => server.close());
 const { createAgent } = await server.ssrLoadModule('/extension/workspace/agent.ts');
+const { supportsWebSearch } = await server.ssrLoadModule('/extension/workspace/provider-capabilities.ts');
 const citation = { title: '公告', url: 'https://example.org/news', start_index: 0, end_index: 2 };
 
 function responseStream(chunks) {
@@ -73,6 +74,81 @@ for (const provider of ['openai', 'custom', 'anthropic']) {
 const custom = { connection: { provider: 'custom', model: 'gpt-6.2-sol' }, baseURL: 'https://example.org/v1',
   source: null, keyId: 'fixture', effort: 'low', serviceTier: 'priority', usePageSelection: false, webSearch: true };
 const incompatible = { error: { message: "Unknown parameter: 'web_search_options'.", param: 'web_search_options', code: 'unknown_parameter' } };
+
+for (const [provider, model, effort] of [
+  ['deepseek', 'deepseek-flash', 'off'], ['deepseek', 'deepseek-flash', 'high'],
+  ['custom', 'deepseek-flash', 'off'], ['custom', 'deepseek/deepseek-flash', 'high'],
+]) {
+  test(`${provider} ${model} ${effort} uses the DeepSeek tool and streams sources without local tool calls`, async (t) => {
+    const connection = { provider, model };
+    const searching = { index: 0, id: 'srvtoolu_s_00_example', type: 'deepseek_web_search',
+      kind: effort === 'off' ? 'search' : 'deep_search', action: { type: 'search', queries: ['最新采访'] } };
+    const sources = [{ type: 'url', url: citation.url, title: citation.title },
+      { type: 'url', url: 'https://example.org/uncited', title: '未被引用的搜索结果' }];
+    const completed = { ...searching, status: 'completed', sources };
+    const annotations = [
+      { type: 'url_citation', url_citation: { ...citation, title: null } },
+      { type: 'url_citation', url_citation: citation },
+      { type: 'url_citation', url_citation: { ...citation, url: 'javascript:alert(0)' } },
+    ];
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (input, init) => {
+      requests.push({ url: new URL(input), body: JSON.parse(init.body) });
+      return responseStream([
+        { choices: [{ index: 0, delta: { reasoning_content: effort === 'off' ? '' : '思考' } }] },
+        { choices: [{ index: 0, delta: null, server_tool_event: { type: 'step_reasoning_done', step: 0 } }] },
+        { choices: [{ index: 0, server_tool_event: { type: 'call_started', step: 0, call: searching } }] },
+        { choices: [{ index: 0, delta: {}, server_tool_event: { type: 'call_completed', step: 0, call: completed } }] },
+        { choices: [{ index: 0, delta: { content: '采访报道' } }] },
+        { choices: [{ index: 0, delta: { annotations, server_tool_calls: [{ index: 0, calls: [completed] }] },
+          finish_reason: 'stop' }], usage: { server_tool_use: { tool_search: 1 } } },
+      ]);
+    });
+    const baseURL = provider === 'deepseek' ? 'https://api.deepseek.com' : custom.baseURL;
+    const agent = await createAgent({ ...custom, baseURL, connection, effort, source: { id: 7, url: citation.url },
+      usePageSelection: true }, 'fixture-key');
+    const result = await agent.stream({ prompt: '你能联网搜索马斯克最新的采访吗？' });
+    const parts = [];
+    for await (const part of result.fullStream) {
+      if (part.type === 'error') throw part.error;
+      parts.push(part);
+    }
+    assert.equal(supportsWebSearch(connection), true);
+    assert.equal(requests.length, 1);
+    const [{ url, body }] = requests;
+    assert.equal(url.href, baseURL + '/chat/completions');
+    assert.deepEqual(body.tools.filter((entry) => entry.type !== 'function'), [{ type: 'deepseek_web_search' }]);
+    assert.deepEqual(body.tools.filter((entry) => entry.type === 'function').map((entry) => entry.function.name),
+      effort === 'off' ? ['readPage'] : []);
+    assert.equal(body.tool_choice === 'auto' || body.tool_choice === undefined, true);
+    assert.equal(body.web_search_options, undefined);
+    assert.deepEqual(body.thinking, { type: effort === 'off' ? 'disabled' : 'enabled' });
+    assert.equal(body.reasoning_effort, effort === 'off' ? undefined : effort);
+    assert.equal(parts.some((part) => part.type === 'tool-call' || part.type === 'tool-approval-request'), false);
+    assert.equal(parts.some((part) => part.type === 'text-delta' && part.text === '采访报道'), true);
+    assert.deepEqual(parts.filter((part) => part.type === 'source').map(({ url, title }) => [url, title]),
+      [[citation.url, citation.title]]);
+    assert.equal(await result.finishReason, 'stop');
+  });
+}
+
+test('Chat Completions search stays off for unsupported DeepSeek models and Doubao', async (t) => {
+  const bodies = [];
+  t.mock.method(globalThis, 'fetch', async (_input, init) => {
+    bodies.push(JSON.parse(init.body));
+    return responseStream([{ choices: [{ delta: { content: '回答' }, finish_reason: 'stop' }] }]);
+  });
+  for (const connection of [
+    { provider: 'deepseek', model: 'deepseek-v4-pro' }, { provider: 'custom', model: 'deepseek-v4-pro' },
+    { provider: 'custom', model: 'deepseek/deepseek-r1' }, { provider: 'doubao', model: 'deepseek-flash' },
+  ]) {
+    assert.equal(supportsWebSearch(connection), false);
+    const agent = await createAgent({ ...custom, connection }, 'fixture-key');
+    assert.equal(await (await agent.stream({ prompt: '提问' })).text, '回答');
+    assert.equal(bodies.at(-1).tools?.length ?? 0, 0);
+    assert.equal(bodies.at(-1).web_search_options, undefined);
+  }
+});
 
 test('unsupported search falls back once on the same connection and preserves normal request options', async (t) => {
   const calls = [];

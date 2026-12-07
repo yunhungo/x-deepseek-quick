@@ -86,7 +86,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const serviceTier = canAccelerate ? chosenTier : 'auto';
   const thinking = isThinking(effort);
   const canSelectPage = supportsPageSelection(connection.provider, effort);
-  const canSearch = supportsWebSearch(connection.provider);
+  const canSearch = supportsWebSearch(connection);
   const webSearch = canSearch && searchEnabled;
   const usePageSelection = canSelectPage && selectionEnabled;
   const currentRequest = useMemo(() => ({

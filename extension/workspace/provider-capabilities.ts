@@ -39,8 +39,17 @@ export function supportsPageSelection(provider: ProviderId, effort: ThinkingLeve
   return !isThinking(effort) || providerCapabilities(provider).supportsToolsWhileThinking;
 }
 
-export function supportsWebSearch(provider: ProviderId) {
-  return providerCapabilities(provider).webSearch !== false;
+export function webSearchMode({ provider, model }: Connection) {
+  if (provider === 'deepseek' || (provider === 'custom' && isDeepSeekModel(model))) {
+    // The Chat Completions web tools are documented for Flash. V4 Pro uses other search protocols.
+    const id = model.trim().split('/').at(-1) ?? '';
+    return /^deepseek-(?:flash|v4-flash(?:-vision-exp)?)(?::[\w.+-]+)?$/i.test(id) ? 'deepseek' : false;
+  }
+  return providerCapabilities(provider).webSearch;
+}
+
+export function supportsWebSearch(connection: Connection) {
+  return webSearchMode(connection) !== false;
 }
 
 export function isOpenAIReasoningModel(model: string) {

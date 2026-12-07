@@ -11,7 +11,7 @@ import type { LanguageModel } from 'ai';
 import { apiProviders } from '@/extension/api-providers.js';
 import { apiFetch } from '@/extension/chat-host.js';
 import type { Connection, ServiceTier, ThinkingLevel } from './config';
-import { isDeepSeekModel, isOpenAIReasoningModel, isThinking } from './provider-capabilities';
+import { isDeepSeekModel, isOpenAIReasoningModel, isThinking, webSearchMode } from './provider-capabilities';
 import { tokenCount } from './request-usage';
 import { chatCitations } from './search-compatibility';
 
@@ -42,6 +42,33 @@ const convertUsage: NonNullable<OpenAICompatibleProviderSettings['convertUsage']
     raw: total === undefined ? undefined : { total_tokens: total },
   };
 };
+
+function createCompatibleModel({ connection, effort, serviceTier, webSearch }: ModelOptions, config: ModelConfig) {
+  const openAIChat = apiProviders[connection.provider].protocol === 'openai-chat';
+  const usesOpenAIReasoning = openAIChat && isOpenAIReasoningModel(connection.model);
+  const hasThinkingToggle = !openAIChat || isDeepSeekModel(connection.model);
+  const thinking = isThinking(effort);
+  const search = webSearch && webSearchMode(connection);
+  const model = createOpenAICompatible({
+    ...config,
+    name: connection.provider,
+    includeUsage: true,
+    convertUsage,
+    transformRequestBody({ max_tokens, ...body }) {
+      const tools: unknown[] = Array.isArray(body.tools) ? body.tools : [];
+      return {
+        ...body,
+        ...(usesOpenAIReasoning ? { max_completion_tokens: max_tokens } : { max_tokens }),
+        ...(search === 'request' ? { web_search_options: {} } : {}),
+        ...(search === 'deepseek' ? { tools: [...tools, { type: 'deepseek_web_search' }] } : {}),
+        ...(hasThinkingToggle ? { thinking: { type: thinking ? 'enabled' : 'disabled' } } : {}),
+        ...((hasThinkingToggle ? thinking : effort !== 'off') ? { reasoning_effort: effort } : {}),
+        ...(serviceTier !== 'auto' ? { service_tier: serviceTier } : {}),
+      };
+    },
+  }).chatModel(connection.model);
+  return search ? wrapLanguageModel({ model, middleware: chatCitations }) : model;
+}
 
 const adapters = {
   'openai-responses': {
@@ -77,49 +104,8 @@ const adapters = {
       return createGoogleGenerativeAI(config)(connection.model);
     },
   },
-  'openai-chat': {
-    createModel({ connection, effort, serviceTier, webSearch }, config) {
-      const usesOpenAIReasoning = isOpenAIReasoningModel(connection.model);
-      const deepSeek = isDeepSeekModel(connection.model);
-      const thinking = isThinking(effort);
-      const model = createOpenAICompatible({
-        ...config,
-        name: connection.provider,
-        includeUsage: true,
-        convertUsage,
-        transformRequestBody({ max_tokens, ...body }) {
-          return {
-            ...body,
-            ...(usesOpenAIReasoning ? { max_completion_tokens: max_tokens } : { max_tokens }),
-            ...(webSearch ? { web_search_options: {} } : {}),
-            ...(deepSeek ? { thinking: { type: thinking ? 'enabled' : 'disabled' } } : {}),
-            ...((deepSeek ? thinking : effort !== 'off') ? { reasoning_effort: effort } : {}),
-            ...(serviceTier !== 'auto' ? { service_tier: serviceTier } : {}),
-          };
-        },
-      }).chatModel(connection.model);
-      return webSearch ? wrapLanguageModel({ model, middleware: chatCitations }) : model;
-    },
-  },
-  'thinking-chat': {
-    createModel({ connection, effort, serviceTier }, config) {
-      const thinking = isThinking(effort);
-      return createOpenAICompatible({
-        ...config,
-        name: connection.provider,
-        includeUsage: true,
-        convertUsage,
-        transformRequestBody(body) {
-          return {
-            ...body,
-            thinking: { type: thinking ? 'enabled' : 'disabled' },
-            ...(thinking ? { reasoning_effort: effort } : {}),
-            ...(serviceTier !== 'auto' ? { service_tier: serviceTier } : {}),
-          };
-        },
-      }).chatModel(connection.model);
-    },
-  },
+  'openai-chat': { createModel: createCompatibleModel },
+  'thinking-chat': { createModel: createCompatibleModel },
 } satisfies Record<(typeof apiProviders)[Connection['provider']]['protocol'], Adapter & {
   providerOptions?: (options: ModelOptions) => { openai: OpenAIResponsesProviderOptions };
   searchTool?: () => Promise<unknown>;

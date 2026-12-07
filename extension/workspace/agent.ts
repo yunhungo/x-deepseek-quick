@@ -10,7 +10,7 @@ import { contextMessages, lastUserIndex } from './request-context';
 import { requestError } from './request-error';
 import { requestUsage, usageFields } from './request-usage';
 import type { UsageField } from './request-usage';
-import { providerCapabilities, supportsPageSelection } from './provider-capabilities';
+import { supportsPageSelection, webSearchMode } from './provider-capabilities';
 import { createAgent } from './tool-loop-agent';
 import type { RequestOptions, WorkspaceMessage } from './tool-loop-agent';
 
@@ -20,7 +20,7 @@ export type { WorkspaceMessage };
 function transportMessages(messages: WorkspaceMessage[], options: RequestOptions, webSearch: boolean) {
   const { provider } = options.connection;
   const pageToolEnabled = options.usePageSelection && options.source !== null && supportsPageSelection(provider, options.effort);
-  const hostedSearch = webSearch && providerCapabilities(provider).webSearch === 'tool';
+  const hostedSearch = webSearch && webSearchMode(options.connection) === 'tool';
   const context = contextMessages(messages);
   const start = lastUserIndex(context);
   return context.flatMap((message, index) => {
@@ -43,11 +43,12 @@ export function createTransport(currentOptions: () => RequestOptions): ChatTrans
       const options = currentOptions();
       const scope = JSON.stringify([options.keyId, options.baseURL, options.connection.provider, options.connection.model,
         options.effort, options.serviceTier, options.usePageSelection]);
-      let unavailable = options.webSearch && rejected?.scope === scope && rejected.until > Date.now();
+      const searchMode = options.webSearch && webSearchMode(options.connection);
+      let unavailable = Boolean(searchMode && rejected?.scope === scope && rejected.until > Date.now());
       const connection = await loadApiConnection(options.connection.provider, options.keyId, options.baseURL);
       if (!connection) throw new Error('API 配置或访问权限已变更，请检查聊天设置后重试。');
       try {
-        const webSearch = options.webSearch && !unavailable;
+        const webSearch = Boolean(searchMode && !unavailable);
         let startedAt = Date.now();
         let reportedTotal: number | undefined;
         let completeTotals = true;
@@ -82,6 +83,9 @@ export function createTransport(currentOptions: () => RequestOptions): ChatTrans
               }
               if (step.totalTokens === undefined) completeTotals = false;
               else reportedTotal = (reportedTotal ?? 0) + step.totalTokens;
+              if (searchMode === 'deepseek' && part.providerMetadata?.dsquick?.searchRequested === true) {
+                return { searchRequested: true as const };
+              }
             }
             if (part.type === 'finish') {
               const usage = requestUsage(part.totalUsage, options.connection.provider);

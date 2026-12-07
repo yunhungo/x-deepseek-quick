@@ -6,7 +6,7 @@
 import { ToolLoopAgent, stepCountIs, tool, wrapLanguageModel } from 'ai';
 import type { InferAgentUIMessage } from 'ai';
 import { z } from 'zod';
-import { isThinking, providerCapabilities, supportsPageSelection } from './provider-capabilities';
+import { isThinking, providerCapabilities, supportsPageSelection, supportsWebSearch } from './provider-capabilities';
 import { createModel, modelAdapter } from './provider-models';
 import type { ModelOptions } from './provider-models';
 import { readSelection } from './page-source';
@@ -27,7 +27,7 @@ const offlineInstruction = '本轮没有联网搜索工具。需要实时资料�
 export async function createAgent(options: RequestOptions, apiKey: string, onSearchRejected?: () => void) {
   const { connection, source, effort, usePageSelection } = options;
   const capabilities = providerCapabilities(connection.provider);
-  const webSearch = options.webSearch && capabilities.webSearch !== false;
+  const webSearch = options.webSearch && supportsWebSearch(connection);
   const thinking = isThinking(effort);
   const pageToolEnabled = usePageSelection && source !== null && supportsPageSelection(connection.provider, effort);
   const adapter = modelAdapter(connection.provider);
