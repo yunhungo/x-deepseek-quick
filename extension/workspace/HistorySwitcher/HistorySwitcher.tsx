@@ -4,8 +4,9 @@
  * @author yunhungo
  */
 import { nativeHistoryModifiers } from '@/extension/chat-host.js';
-import * as Dialog from '@radix-ui/react-dialog';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isMacShortcutPlatform as mac } from '@/extension/workspace/shortcut-platform';
+import { WorkspaceDialog } from '@/extension/workspace/WorkspaceDialog/WorkspaceDialog';
 import './HistorySwitcher.scss';
 
 type Row = { id: string; title: string };
@@ -23,7 +24,6 @@ export const HistorySwitcher = memo(function HistorySwitcher({ current, history,
   const [cycle, setCycle] = useState<Cycle | null>(null);
   const active = useRef<Cycle | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const priorFocus = useRef<Element | null>(null);
   const state = useRef({ current, history, locked, onSelect, onNew });
   useLayoutEffect(() => { state.current = { current, history, locked, onSelect, onNew }; });
 
@@ -41,7 +41,6 @@ export const HistorySwitcher = memo(function HistorySwitcher({ current, history,
   }
 
   useEffect(() => {
-    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
     const parentWindow = toolbar?.ownerDocument.defaultView;
     const windows = parentWindow && parentWindow !== window ? [window, parentWindow] : [window];
     function keydown(event: KeyboardEvent) {
@@ -62,7 +61,6 @@ export const HistorySwitcher = memo(function HistorySwitcher({ current, history,
         return;
       }
       const previous = active.current;
-      if (!previous) priorFocus.current = document.activeElement;
       const rows = previous?.rows ?? [
         latest.history.find((row) => row.id === latest.current) ?? { id: latest.current, title: '新对话' },
         ...latest.history.filter((row) => row.id !== latest.current),
@@ -115,24 +113,13 @@ export const HistorySwitcher = memo(function HistorySwitcher({ current, history,
     list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
   }, [cycle]);
 
-  return <Dialog.Root open={open} onOpenChange={(open) => { if (!open) finish(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className='history-switch-shade' />
-      <Dialog.Content className='history-switch' aria-describedby={undefined}
-        onOpenAutoFocus={(event) => { event.preventDefault(); list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus(); }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          const element = priorFocus.current;
-          if (document.hasFocus() && element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true });
-        }}>
-        <Dialog.Title>切换会话</Dialog.Title>
-        <div className='history-switch-list' ref={list}>
-          {cycle?.rows.map((row, index) => <button key={row.id} type='button' title={row.title}
-            aria-pressed={index === cycle.index} onClick={() => finish(row.id)}>
-            <span>{row.title}</span>{row.id === current && <small>当前</small>}
-          </button>)}
-        </div>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  return cycle && <WorkspaceDialog className='history-switch' label='切换会话' onDismiss={() => finish()}>
+    <h2>切换会话</h2>
+    <div className='history-switch-list' ref={list}>
+      {cycle.rows.map((row, index) => <button key={row.id} type='button' title={row.title}
+        aria-pressed={index === cycle.index} onClick={() => finish(row.id)}>
+        <span>{row.title}</span>{row.id === current && <small>当前</small>}
+      </button>)}
+    </div>
+  </WorkspaceDialog>;
 });

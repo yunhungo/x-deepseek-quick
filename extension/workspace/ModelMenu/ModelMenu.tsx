@@ -4,11 +4,11 @@
  * @author yunhungo
  */
 import { memo } from 'react';
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { serviceTierLabels, serviceTierSchema } from '@/extension/workspace/config';
 import type { DiscoveredModel } from '@/extension/model-catalog.js';
 import type { Connection, ServiceTier } from '@/extension/workspace/config';
 import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
+import { WorkspacePopover } from '@/extension/workspace/WorkspacePopover/WorkspacePopover';
 import './ModelMenu.scss';
 
 type Props = {
@@ -32,46 +32,32 @@ export const ModelMenu = memo(function ModelMenu({ connection, preferred, catalo
   const modelLabel = models.find(({ id }) => id === selectedModel)?.label || '选择模型';
   const current = [modelLabel, serviceTier === 'priority' ? serviceTierLabels[serviceTier] : ''].filter(Boolean).join('，');
 
-  return (
-    <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger className='model-menu-trigger' disabled={disabled}
-        aria-label={`模型选项，当前 ${current}`} title={current}>
+  return <WorkspacePopover menu className='model-menu' label='模型选项' align='end'
+    trigger={{ className: 'model-menu-trigger', disabled, 'aria-label': `模型选项，当前 ${current}`, title: current, children: <>
         <span className='model-menu-current'>{modelLabel}</span>
         {serviceTier === 'priority' && <span className='model-menu-effort'>加速</span>}
         <WorkspaceIcon name='chevron-down' />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content className='model-menu' side='top' align='end' sideOffset={8} collisionPadding={10}>
-          {models.length > 0 && <>
-            <DropdownMenu.Label className='model-menu-label'>模型</DropdownMenu.Label>
-            <DropdownMenu.RadioGroup aria-label='模型' value={selectedModel} onValueChange={(model) =>
-              onModelChange({ provider: connection.provider, model })}>
-              {models.map(({ id, label }) => (
-                <DropdownMenu.RadioItem key={id} value={id} title={id} className='model-menu-item'>
-                  <span>{models.some((other) => other.id !== id && other.label === label) ? id : label}</span>
-                  <DropdownMenu.ItemIndicator><WorkspaceIcon name='check' /></DropdownMenu.ItemIndicator>
-                </DropdownMenu.RadioItem>
-              ))}
-            </DropdownMenu.RadioGroup>
-          </>}
-          {canAccelerate && <>
-            <DropdownMenu.Separator className='model-menu-separator' />
-            <DropdownMenu.Label className='model-menu-label'>请求速度</DropdownMenu.Label>
-            <DropdownMenu.RadioGroup aria-label='请求速度' value={serviceTier} onValueChange={(value) => {
-              const selected = serviceTierSchema.safeParse(value);
-              if (selected.success) onServiceTierChange(selected.data);
-            }}>
-              {serviceTierSchema.options.map((tier) => (
-                <DropdownMenu.RadioItem key={tier} value={tier} className='model-menu-item'
-                  title={tier === 'priority' ? '由服务商提供，可能产生额外费用' : undefined}>
-                  <span>{serviceTierLabels[tier]}</span>
-                  <DropdownMenu.ItemIndicator><WorkspaceIcon name='check' /></DropdownMenu.ItemIndicator>
-                </DropdownMenu.RadioItem>
-              ))}
-            </DropdownMenu.RadioGroup>
-          </>}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
+      </> }}>
+    {models.length > 0 && <>
+      <div className='model-menu-label' aria-hidden='true'>模型</div>
+      <div role='group' aria-label='模型'>
+        {models.map(({ id, label }) => <button type='button' key={id} title={id} className='model-menu-item' role='menuitemradio'
+          aria-checked={id === selectedModel} tabIndex={-1} onClick={() => onModelChange({ provider: connection.provider, model: id })}>
+          <span>{models.some((other) => other.id !== id && other.label === label) ? id : label}</span>
+          {id === selectedModel && <WorkspaceIcon name='check' />}
+        </button>)}
+      </div>
+    </>}
+    {canAccelerate && <>
+      <div className='model-menu-separator' role='separator' />
+      <div className='model-menu-label' aria-hidden='true'>请求速度</div>
+      <div role='group' aria-label='请求速度'>
+        {serviceTierSchema.options.map((tier) => <button type='button' key={tier} className='model-menu-item' role='menuitemradio'
+          aria-checked={tier === serviceTier} tabIndex={-1} onClick={() => onServiceTierChange(tier)}
+          title={tier === 'priority' ? '由服务商提供，可能产生额外费用' : undefined}>
+          <span>{serviceTierLabels[tier]}</span>{tier === serviceTier && <WorkspaceIcon name='check' />}
+        </button>)}
+      </div>
+    </>}
+  </WorkspacePopover>;
 });

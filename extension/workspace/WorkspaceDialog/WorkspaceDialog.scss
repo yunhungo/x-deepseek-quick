@@ -1,0 +1,17 @@
+/*
+ * @created 2026-12-08
+ * @description 统一工作台模态对话框的背景遮罩与滚动边界
+ * @author yunhungo
+ */
+.workspace-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  color: var(--ink);
+  background: var(--popover);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.workspace-dialog::backdrop { background: var(--scrim); touch-action: none; }
+:root:has(.workspace-dialog[open]) .conversation-feed { overflow: hidden; }

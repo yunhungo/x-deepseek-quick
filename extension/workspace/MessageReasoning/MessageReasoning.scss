@@ -4,29 +4,40 @@
  * @author yunhungo
  */
 .message-reasoning {
-  margin-block: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--sidebar);
+  margin-block: 0 8px;
   color: var(--muted);
   font-size: 12px;
 
   summary {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    min-block-size: 32px;
-    padding: 4px 9px;
+    min-block-size: 28px;
+    padding: 3px 7px;
     gap: 6px;
     border-radius: 9px;
     cursor: pointer;
     list-style: none;
     user-select: none;
+    transition: color 140ms ease, background-color 140ms ease;
   }
   summary::-webkit-details-marker { display: none; }
-  summary:hover { color: var(--ink); background: var(--hover); }
+  summary:is(:hover, :focus-visible) { color: var(--ink); background: var(--hover); }
   .workspace-icon { inline-size: 14px; block-size: 14px; }
-  summary .workspace-icon:last-child { margin-inline-start: auto; }
+  summary .workspace-icon:last-child { margin-inline-start: 2px; transition: transform 140ms ease; }
   &[open] summary .workspace-icon:last-child { transform: rotate(180deg); }
   .reasoning-status { color: var(--accent-text); }
 }
-.reasoning-body { min-inline-size: 0; padding: 3px 10px 9px; user-select: text; }
+.reasoning-body {
+  min-inline-size: 0;
+  margin-block: 3px 9px;
+  margin-inline-start: 7px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--line-strong);
+  color: var(--ink-secondary);
+  font-size: 13.5px;
+  line-height: 1.68;
+  user-select: text;
+}
+@media (prefers-reduced-motion: reduce) {
+  .message-reasoning summary, .message-reasoning summary .workspace-icon:last-child { transition: none; }
+}

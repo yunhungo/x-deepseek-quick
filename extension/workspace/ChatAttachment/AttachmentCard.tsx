@@ -1,19 +1,22 @@
 /**
  * @created 2026-11-27
- * @description 配合扩展内预编译的样式渲染 Ant Design X 文件卡片
+ * @description 使用本地样式展示附件名称、类型和预览缩略图
  * @author yunhungo
  */
-import FileCard from '@ant-design/x/es/file-card/FileCard';
-import type { FileCardProps } from '@ant-design/x/es/file-card/FileCard';
-import { StyleProvider } from '@ant-design/cssinjs';
-import ConfigProvider from 'antd/es/config-provider';
+import type { ReactNode } from 'react';
+import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
 
-const theme = { hashed: false, zeroRuntime: true, cssVar: { key: 'dsquick-file' } };
-// cssinjs still generates token variables in zero-runtime mode. The document loads the extracted stylesheet.
-const tokenContainer = document.createElement('div');
+type Props = { name: string; description: ReactNode; thumbnail?: string };
 
-export default function AttachmentCard(props: FileCardProps) {
-  return <StyleProvider container={tokenContainer}>
-    <ConfigProvider theme={theme} iconPrefixCls='anticon'><FileCard {...props} /></ConfigProvider>
-  </StyleProvider>;
+export function AttachmentCard({ name, description, thumbnail }: Props) {
+  const dot = name.lastIndexOf('.');
+  return <div className='attachment-tile'>
+    <span className='attachment-icon'>
+      {thumbnail ? <img className='file-thumbnail' src={thumbnail} alt='' /> : <WorkspaceIcon name='page' />}
+    </span>
+    <div className='attachment-content'>
+      <p className='attachment-name'><span>{dot > 0 ? name.slice(0, dot) : name}</span>{dot > 0 && name.slice(dot)}</p>
+      <p className='attachment-info'>{description}</p>
+    </div>
+  </div>;
 }

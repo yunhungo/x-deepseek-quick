@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { ThreadListItemPrimitive, ThreadListPrimitive } from '@assistant-ui/react';
 import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
 import { ChatTime } from '@/extension/workspace/ChatTime/ChatTime';
+import { isMacShortcutPlatform as isMac } from '@/extension/workspace/shortcut-platform';
 import './ConversationSidebar.scss';
 
 type Props = {
@@ -25,8 +26,9 @@ export const ConversationSidebar = memo(function ConversationSidebar({ profile, 
         <span className='sidebar-brand' title={profile.name}>{profile.name}</span>
       </header>}
       <ThreadListPrimitive.Root className='sidebar-list'>
-        <ThreadListPrimitive.New className='sidebar-new' disabled={locked}>
+        <ThreadListPrimitive.New className='sidebar-new' disabled={locked} aria-keyshortcuts={isMac ? 'Meta+J' : 'Control+J'}>
           <WorkspaceIcon name='plus' />新对话
+          <kbd className='sidebar-shortcut' aria-hidden='true'>{isMac ? '⌘J' : 'Ctrl+J'}</kbd>
         </ThreadListPrimitive.New>
         <h2>历史会话</h2>
         <div className='history-scroll'>

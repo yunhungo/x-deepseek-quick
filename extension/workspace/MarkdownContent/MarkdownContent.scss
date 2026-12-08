@@ -5,29 +5,38 @@
  */
 .markdown-content {
   min-inline-size: 0;
-  line-height: 1.75;
   user-select: text;
 
   .markdown-block[data-settled] { contain: layout style; }
   .markdown-block:empty { display: none; }
-  .markdown-block:not(:empty) ~ .markdown-block:not(:empty) { margin-block-start: .8em; }
-  :is(h1, h2, h3, h4, h5, h6, p, ul, ol, blockquote, hr, .markdown-table-wrap, .markdown-code) {
-    margin-block: 0 .8em;
+  .markdown-block:not(:empty) ~ .markdown-block:where(:not(:empty)) { margin-block-start: .88em; }
+  // Streamed top-level blocks have separate wrappers. Keep the same heading rhythm across them.
+  .markdown-block:not(:empty) ~ .markdown-block:where(:has(> :is(h1, h2, h3, h4, h5, h6):first-child)) { margin-block-start: 0; }
+  .markdown-block:has(> :is(h1, h2, h3, h4, h5, h6):last-child) + .markdown-block:where(:not(:has(> :is(h1, h2, h3, h4, h5, h6):first-child))) {
+    margin-block-start: .48em;
   }
-  .markdown-block > :last-child { margin-block-end: 0; }
+  :is(h1, h2, h3, h4, h5, h6, p, ul, ol, blockquote, hr, .markdown-table-wrap, .markdown-code) {
+    margin-block: 0 .88em;
+  }
   :is(h1, h2, h3, h4, h5, h6) {
-    margin-block-start: .9em;
-    line-height: 1.32;
-    font-weight: 650;
+    margin-block: 1.45em .48em;
+    color: var(--ink-strong);
+    font-weight: 600;
   }
   .markdown-block > :first-child { margin-block-start: 0; }
-  h1 { font-size: 1.6em; letter-spacing: -.025em; }
-  h2 { font-size: 1.35em; letter-spacing: -.015em; }
-  h3 { font-size: 1.17em; }
-  h4, h5, h6 { font-size: 1em; }
+  .markdown-block:not(:empty) ~ .markdown-block > :is(h1, h2, h3, h4, h5, h6):first-child { margin-block-start: 1.45em; }
+  .markdown-block > :last-child { margin-block-end: 0; }
+  :is(h1, h2, h3) { font-family: var(--font-display); text-wrap: balance; }
+  h1 { font-size: 1.42em; line-height: 1.3; }
+  h2 { font-size: 1.24em; line-height: 1.34; }
+  h3 { font-size: 1.1em; line-height: 1.38; }
+  h4, h5, h6 { font-size: 1em; line-height: 1.42; }
   h5, h6 { color: var(--muted); }
+  :is(p, li) { text-wrap: pretty; }
+  strong { color: var(--ink-strong); font-weight: 600; }
   :is(ul, ol) { padding-inline-start: 1.55em; }
-  li + li { margin-block-start: .18em; }
+  li::marker { color: var(--muted); }
+  li + li { margin-block-start: .34em; }
   li > :is(ul, ol, p):last-child, blockquote > :last-child { margin-block-end: 0; }
   .contains-task-list { list-style: none; padding-inline-start: 1.25em; }
   .task-list-item > input {
@@ -38,19 +47,20 @@
     accent-color: var(--accent);
   }
   :not(pre) > code {
-    padding: .1em .35em;
+    padding: .12em .4em;
     border: 1px solid var(--line);
     border-radius: 5px;
-    background: var(--sidebar);
-    font: .88em var(--font-mono);
+    background: var(--surface-subtle);
+    font: .86em/1 var(--font-mono);
+    text-autospace: no-autospace;
   }
   blockquote {
     margin-inline: 0;
-    padding: .43rem .85rem;
-    border-inline-start: 3px solid var(--accent-line);
-    border-radius: 0 9px 9px 0;
-    background: var(--sidebar);
-    color: var(--muted);
+    padding: .5rem .95rem;
+    border-inline-start: 2.5px solid var(--accent-line);
+    border-radius: 0 8px 8px 0;
+    background: color-mix(in srgb, var(--accent) 4%, var(--canvas));
+    color: var(--ink-secondary);
   }
   hr { border: 0; border-block-start: 1px solid var(--line); margin-block: 1.1em; }
   .markdown-table-wrap {
@@ -58,12 +68,12 @@
     border: 1px solid var(--line);
     border-radius: 10px;
   }
-  table { min-inline-size: 100%; border-collapse: collapse; font-size: .93em; }
-  :is(th, td) { padding: .5em .82em; text-align: start; overflow-wrap: normal; }
-  :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--line); }
-  thead, tbody tr + tr { border-block-start: 1px solid var(--line); }
-  thead { border-block-start: 0; background: var(--sidebar); }
-  th { font-weight: 650; }
+  table { min-inline-size: 100%; border-collapse: collapse; font-size: .93em; font-variant-numeric: tabular-nums; }
+  :is(th, td) { padding: .58em .92em; text-align: start; }
+  thead + tbody tr:first-child, tbody tr + tr { border-block-start: 1px solid var(--line); }
+  thead { background: var(--surface-subtle); }
+  th { color: var(--ink-secondary); font-size: .9em; font-weight: 600; }
+  @media (hover: hover) { tbody tr:hover { background: var(--hover); } }
   .markdown-align-left { text-align: left; }
   .markdown-align-center { text-align: center; }
   .markdown-align-right { text-align: right; }

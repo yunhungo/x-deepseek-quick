@@ -1,15 +1,15 @@
 /**
  * @created 2026-11-27
- * @description 在草稿和历史消息中使用 FileCard 展示附件并就地预览
+ * @description 在草稿和历史消息中展示附件并就地预览
  * @author yunhungo
  */
 import { AttachmentPrimitive, useAuiState } from '@assistant-ui/react';
-import * as Dialog from '@radix-ui/react-dialog';
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { WorkspaceIcon } from '../WorkspaceIcon/WorkspaceIcon';
+import { useEffect, useId, useState } from 'react';
+import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
+import { WorkspaceDialog } from '@/extension/workspace/WorkspaceDialog/WorkspaceDialog';
+import { AttachmentCard } from './AttachmentCard';
 import './ChatAttachment.scss';
 
-const AttachmentCard = lazy(() => import('./AttachmentCard'));
 const number = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
 const previewChunk = 32768;
 
@@ -21,6 +21,7 @@ export function ChatAttachment({ removable = false }: { removable?: boolean }) {
   const [previewText, setPreviewText] = useState<string>();
   const [visibleChars, setVisibleChars] = useState(previewChunk);
   const [failed, setFailed] = useState(false);
+  const descriptionId = useId();
   const image = type === 'image';
   const part = content?.[0];
   const src = part?.type === 'image' ? part.image : objectUrl;
@@ -45,34 +46,31 @@ export function ChatAttachment({ removable = false }: { removable?: boolean }) {
     return () => { current = false; };
   }, [open, file, image]);
 
+  function dismiss() {
+    setOpen(false);
+    setFailed(false);
+    setVisibleChars(previewChunk);
+    setPreviewText(undefined);
+  }
+
   return <AttachmentPrimitive.Root className='chat-file' data-removable={removable}>
-    <Suspense fallback={<div className='attachment-pending'>{name}</div>}><AttachmentCard type='file' name={name} byte={bytes}
-      description={readError ? <span role='alert'>读取失败，请重新添加</span> : details}
-      classNames={{ file: 'attachment-tile', icon: 'attachment-icon', name: 'attachment-name', description: 'attachment-info' }}
-      icon={image && src ? <img className='file-thumbnail' src={src} alt='' /> : undefined} /></Suspense>
-    <Dialog.Root open={open} onOpenChange={(next) => {
-      setFailed(false);
-      if (!next) { setVisibleChars(previewChunk); setPreviewText(undefined); }
-      setOpen(next);
-    }}>
-      <Dialog.Trigger className='file-open' aria-label={`预览 ${name}，${details}`} title={`${name}\n${details}`} />
-      <Dialog.Portal>
-        <div className='file-scrim' aria-hidden='true' />
-        <Dialog.Content className='file-dialog'>
-          <header><div><Dialog.Title>{name}</Dialog.Title><Dialog.Description>{details}</Dialog.Description></div>
-            <Dialog.Close className='icon-control quiet-control' aria-label='关闭预览'><WorkspaceIcon name='close' /></Dialog.Close>
-          </header>
-          <div className='file-body' tabIndex={0}>
-            {failed ? <p role='alert'>无法预览这个文件。</p> : image ? <img src={src || undefined} alt={name} onError={() => setFailed(true)} />
-              : text === undefined ? <p role='status'>正在读取…</p> : text.length ? <>
-                <pre>{text.slice(0, visibleChars)}</pre>
-                {text.length > visibleChars && <button type='button' className='preview-more quiet-control'
-                  onClick={() => setVisibleChars((count) => count + previewChunk)}>展开更多内容</button>}
-              </> : <p>空文件</p>}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <AttachmentCard name={name} description={readError ? <span role='alert'>读取失败，请重新添加</span> : details}
+      thumbnail={image ? src : undefined} />
+    <button type='button' className='file-open' aria-label={`预览 ${name}，${details}`} aria-haspopup='dialog'
+      title={`${name}\n${details}`} onClick={() => setOpen(true)} />
+    {open && <WorkspaceDialog className='file-dialog' label={name} descriptionId={descriptionId} onDismiss={dismiss}>
+      <header><div><h2>{name}</h2><p id={descriptionId}>{details}</p></div>
+        <button type='button' className='icon-control quiet-control' aria-label='关闭预览' onClick={dismiss}><WorkspaceIcon name='close' /></button>
+      </header>
+      <div className='file-body' tabIndex={0}>
+        {failed ? <p role='alert'>无法预览这个文件。</p> : image ? <img src={src || undefined} alt={name} onError={() => setFailed(true)} />
+          : text === undefined ? <p role='status'>正在读取…</p> : text.length ? <>
+            <pre>{text.slice(0, visibleChars)}</pre>
+            {text.length > visibleChars && <button type='button' className='preview-more quiet-control'
+              onClick={() => setVisibleChars((count) => count + previewChunk)}>展开更多内容</button>}
+          </> : <p>空文件</p>}
+      </div>
+    </WorkspaceDialog>}
     {removable && <AttachmentPrimitive.Remove className='file-remove icon-control' aria-label={`移除 ${name}`} title='移除附件'>
       <WorkspaceIcon name='close' />
     </AttachmentPrimitive.Remove>}

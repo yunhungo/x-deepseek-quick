@@ -3,12 +3,12 @@
  * @description 用分段按钮切换深度思考并选择模型支持的思考档位
  * @author yunhungo
  */
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { memo, useRef } from 'react';
 import { thinkingLabel } from '@/extension/workspace/config';
 import type { Connection, ThinkingLevel } from '@/extension/workspace/config';
 import { isThinking } from '@/extension/workspace/provider-capabilities';
 import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
+import { WorkspacePopover } from '@/extension/workspace/WorkspacePopover/WorkspacePopover';
 import './ThinkingControl.scss';
 
 type Props = {
@@ -63,24 +63,14 @@ export const ThinkingControl = memo(function ThinkingControl({ profileId, connec
       disabled={disabled || !available.length} onClick={toggle}>
       <WorkspaceIcon name='thinking' /><span>{title}</span>
     </button>
-    <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger className='thinking-picker' aria-label='选择思考级别' title='选择思考级别' disabled={disabled}>
-        <WorkspaceIcon name='chevron-down' />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content className='model-menu thinking-menu' side='top' align='end' sideOffset={8} collisionPadding={10}>
-          <DropdownMenu.Label className='model-menu-label'>思考级别</DropdownMenu.Label>
-          <DropdownMenu.RadioGroup aria-label='思考级别' value={effort} onValueChange={(value) => {
-            const level = levels.find((item) => item === value);
-            if (level) select(level);
-          }}>
-            {levels.map((level) => <DropdownMenu.RadioItem className='model-menu-item' key={level} value={level}>
-              <span>{label(level)}</span>
-              <DropdownMenu.ItemIndicator><WorkspaceIcon name='check' /></DropdownMenu.ItemIndicator>
-            </DropdownMenu.RadioItem>)}
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <WorkspacePopover menu className='model-menu thinking-menu' label='思考级别' align='end'
+      trigger={{ className: 'thinking-picker', 'aria-label': '选择思考级别', title: '选择思考级别', disabled,
+        children: <WorkspaceIcon name='chevron-down' /> }}>
+      <div className='model-menu-label' aria-hidden='true'>思考级别</div>
+      {levels.map((level) => <button type='button' className='model-menu-item' key={level} role='menuitemradio'
+        aria-checked={level === effort} tabIndex={-1} onClick={() => select(level)}>
+        <span>{label(level)}</span>{level === effort && <WorkspaceIcon name='check' />}
+      </button>)}
+    </WorkspacePopover>
   </div>;
 });

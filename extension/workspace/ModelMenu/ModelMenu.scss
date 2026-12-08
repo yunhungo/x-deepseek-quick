@@ -22,9 +22,9 @@
 .model-menu-effort::before { content: '·'; margin-inline-end: 6px; color: var(--muted); }
 .model-menu-trigger > .workspace-icon { inline-size: 14px; block-size: 14px; }
 .model-menu {
+  --popover-width: min(245px, calc(100vw - 20px));
   z-index: 20;
-  inline-size: min(245px, calc(100vw - 24px));
-  max-block-size: var(--radix-dropdown-menu-content-available-height, 65dvh);
+  max-block-size: 65dvh;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 5px;
@@ -41,14 +41,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  inline-size: 100%;
   min-block-size: 32px;
   padding: 5px 8px;
+  border: 0;
   border-radius: 5px;
+  background: transparent;
+  text-align: start;
   cursor: pointer;
 }
 .model-menu-item > span:first-child { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-menu-item[data-highlighted] { background: var(--hover); outline: none; }
-.model-menu-item[data-state='checked'] { color: var(--accent-text); }
+.model-menu-item:is(:hover, :focus-visible) { background: var(--hover); outline-offset: -2px; }
+.model-menu-item[aria-checked='true'] { color: var(--accent-text); }
 .model-menu-item .workspace-icon { inline-size: 15px; block-size: 15px; }
 .model-menu-separator { margin: 4px 4px 1px; border-block-start: 1px solid var(--line); }
 @media (max-width: 460px) {

@@ -4,7 +4,6 @@
  * @author yunhungo
  */
 import { readFileSync } from 'node:fs';
-import { fileCardStyles } from './scripts/file-card-styles.mjs';
 import { sourceAlias } from './scripts/source-alias.mjs';
 import { defineConfig } from 'vite';
 // @ts-expect-error type error without @types/node package
@@ -20,8 +19,6 @@ export default defineConfig(() => ({
   resolve: { alias: sourceAlias },
   plugins: [{
     name: 'desktop-chat-assets',
-    resolveId(id) { if (id === 'virtual:file-card.css') return '\0' + id; },
-    load(id) { if (id === '\0virtual:file-card.css') return fileCardStyles; },
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const asset = chatAssets.find(([name]) => request.url?.split('?')[0] === '/' + name);

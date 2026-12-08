@@ -6,7 +6,6 @@
 import { chatStore } from '@/extension/chat-host.js';
 import { AssistantRuntimeProvider, useExternalStoreRuntime, CompositeAttachmentAdapter, SimpleImageAttachmentAdapter, SimpleTextAttachmentAdapter } from '@assistant-ui/react';
 import { useChat } from '@ai-sdk/react';
-import * as Popover from '@radix-ui/react-popover';
 import { isToolUIPart, lastAssistantMessageIsCompleteWithApprovalResponses } from 'ai';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createTransport } from '@/extension/workspace/agent';
@@ -25,6 +24,7 @@ import { HistorySwitcher } from '@/extension/workspace/HistorySwitcher/HistorySw
 import { ConversationSidebar } from '@/extension/workspace/ConversationSidebar/ConversationSidebar';
 import { ToolActivity } from '@/extension/workspace/ToolActivity/ToolActivity';
 import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
+import { WorkspacePopover } from '@/extension/workspace/WorkspacePopover/WorkspacePopover';
 import type { ModelPricing } from '@/extension/workspace/pricing';
 import { createTranscript, outgoingParts, toThreadMessage, transcript } from '@/extension/workspace/chat-transcript';
 import { aggregateSessionUsage, completedReplyUsage } from '@/extension/workspace/session-usage';
@@ -275,15 +275,10 @@ export default function Conversation({ id, entry, connection, preferred, profile
       <ConversationSidebar profile={profile} {...sidebar} />
       <Thread pricing={profile.pricing} onOpenSettings={onOpenSettings} toolbar={
         <header className='conversation-bar' data-tauri-drag-region>
-          <Popover.Root open={historyOpen} onOpenChange={setHistoryOpen}>
-            <Popover.Trigger className='history-open quiet-control'>
-              <WorkspaceIcon name='open' />会话
-            </Popover.Trigger>
-            <Popover.Content className='history-popover' aria-label='会话'
-              sideOffset={5} collisionPadding={10} align='start'>
-              <ConversationSidebar {...sidebar} onSettings={openSettingsFromHistory} />
-            </Popover.Content>
-          </Popover.Root>
+          <WorkspacePopover open={historyOpen} onOpenChange={setHistoryOpen} className='history-popover' label='会话'
+            side='bottom' trigger={{ className: 'history-open quiet-control', children: <><WorkspaceIcon name='open' />会话</> }}>
+            <ConversationSidebar {...sidebar} onSettings={openSettingsFromHistory} />
+          </WorkspacePopover>
         </header>
       } composer={
           <ChatComposer profileId={profile.id} toolbarActions={toolbarActions} connection={connection} preferred={preferred}

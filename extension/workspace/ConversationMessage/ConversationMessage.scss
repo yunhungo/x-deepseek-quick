@@ -3,11 +3,24 @@
  * @description 沿同一阅读列排布用户气泡、助手正文和消息操作
  * @author yunhungo
  */
-.conversation-message { min-inline-size: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.7; }
+.conversation-message {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.76;
+  font-kerning: normal;
+  font-optical-sizing: auto;
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
+  letter-spacing: 0;
+}
+:root[data-embedded='true'] .conversation-message[data-role='assistant'] { font-size: 14.5px; line-height: 1.7; }
 .conversation-message[data-role='assistant'][data-settled] { contain: layout style; }
 .conversation-message[data-role='user'] {
   justify-self: end;
-  max-inline-size: min(87%, 60ch);
+  max-inline-size: min(84%, 56ch);
+  font-size: 14.5px;
+  line-height: 1.62;
   display: grid;
   justify-items: end;
   gap: 4px;
@@ -17,10 +30,10 @@
 .message-files { justify-content: end; inline-size: max-content; max-inline-size: 100%; }
 .conversation-message[data-role='user'] .message-body:not(:empty) {
   min-inline-size: 0;
-  padding: 8px 13px;
+  padding: 9px 14px;
   border: 1px solid var(--line);
-  border-radius: 17px 17px 5px 17px;
-  background: var(--sidebar);
+  border-radius: 18px 18px 5px 18px;
+  background: var(--surface-subtle);
 }
 .message-body:empty, .message-meta:empty { display: none; }
 .message-meta {
@@ -33,7 +46,15 @@
   font-size: 11px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
+  transition: opacity 140ms ease;
 }
+.conversation-message[data-settled='true'] .message-meta { opacity: .56; }
+.conversation-message[data-settled='true']:where(:not(:has(~ .conversation-message))) .message-meta { opacity: .88; }
+@media (hover: none) {
+  .conversation-message[data-settled='true'] .message-meta { opacity: .85; }
+}
+.conversation-message[data-settled='true']:is(:hover, :focus-within, :has([data-state='open'])) .message-meta { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .message-meta { transition: none; } }
 .message-actions { display: inline-flex; align-items: center; gap: 2px; user-select: none; }
 .message-meta .message-copy { inline-size: 26px; block-size: 26px; min-block-size: 26px; color: inherit; }
 .message-copy .workspace-icon { inline-size: 14px; block-size: 14px; }

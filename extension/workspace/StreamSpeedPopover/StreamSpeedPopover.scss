@@ -17,7 +17,7 @@
   small { margin-inline-start: 1px; font-size: 10px; font-weight: 500; }
   &[data-live] { color: var(--ink); }
   &:hover:enabled { background: var(--hover); color: var(--ink); }
-  &[data-state='open'] { background: var(--selected); color: var(--accent-text); }
+  &[data-state='open'] { background: var(--tool-selected); color: var(--accent-text); }
 }
 .stream-speed-pulse { inline-size: 4px; block-size: 4px; flex: 0 0 4px; border-radius: 50%; background: var(--accent); visibility: hidden; }
 [data-live] > .stream-speed-pulse { visibility: visible; animation: stream-speed-breathe 1.55s ease-in-out infinite alternate; }

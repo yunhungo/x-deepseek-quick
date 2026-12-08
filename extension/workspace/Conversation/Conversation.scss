@@ -63,8 +63,21 @@
 .conversation-empty { margin: auto auto 0; padding: 20px var(--reading-gutter); text-align: center; }
 .thread-column:has(.conversation-empty) .composer-shell { margin-block-end: auto; margin-block-start: 0; }
 :root[data-embedded='true'] .thread-column:has(.conversation-empty) .composer-shell { margin-block: auto 0; }
-.conversation-empty h1 { font-size: clamp(23px, 3vw, 33px); font-weight: 650; letter-spacing: -.035em; }
-.conversation-transcript { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; max-inline-size: calc(var(--reading-width) + 2 * var(--reading-gutter)); margin-inline: auto; padding: 16px var(--reading-gutter) 25px; }
+.conversation-empty h1 { font-family: var(--font-display); font-size: clamp(23px, 3vw, 33px); font-weight: 600; letter-spacing: -.03em; text-wrap: balance; }
+.conversation-transcript {
+  --turn-space: 30px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  max-inline-size: calc(var(--reading-width) + 2 * var(--reading-gutter));
+  margin-inline: auto;
+  padding: 16px var(--reading-gutter) 25px;
+
+  > * + * { margin-block-start: 14px; }
+  > [data-role='user'] + [data-role='assistant'] { margin-block-start: 12px; }
+  > [data-role='assistant'] + [data-role='user'] { margin-block-start: var(--turn-space); }
+}
 .conversation-transcript:empty { display: none; }
 .conversation-error { color: var(--error); font-size: 13px; overflow-wrap: anywhere; }
 .conversation-error-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-block-start: 4px; }
@@ -74,11 +87,21 @@
 :root[data-embedded='true'] {
   --reading-gutter: clamp(12px, 3.5vw, 24px);
 }
-:root[data-embedded='true'] .conversation-transcript { gap: 14px; padding-block: 10px 16px; }
+:root[data-embedded='true'] .conversation-transcript { --turn-space: 22px; padding-block: 10px 16px; }
 :root[data-embedded='true'] .chat-composer textarea { min-block-size: 38px; }
 
 .composer-shell { position: sticky; z-index: 4; bottom: 0; margin-top: auto; background: var(--canvas); }
+.composer-shell::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 100%;
+  block-size: 22px;
+  background: linear-gradient(to bottom, transparent, var(--canvas));
+  pointer-events: none;
+}
 :root[data-floating='true'] .composer-shell { background: transparent; }
+:root[data-floating='true'] .composer-shell::before { display: none; }
 .scroll-latest { position: absolute; inset-block-end: 100%; inset-inline-start: 50%; transform: translateX(-50%); border-radius: 50%; background: var(--canvas); border-color: var(--line); box-shadow: var(--shadow); }
 .scroll-latest:disabled { display: none; }
 .continue-reply { justify-self: start; color: var(--accent-text); font-size: 13px; }

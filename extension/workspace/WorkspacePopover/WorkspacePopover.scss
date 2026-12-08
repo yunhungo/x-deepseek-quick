@@ -1,0 +1,32 @@
+/*
+ * @created 2026-12-08
+ * @description 以静态样式定位工作台浮层并约束窄屏边界
+ * @author yunhungo
+ */
+[data-workspace-anchor][data-state='open'] { anchor-name: --workspace-control; }
+.workspace-popover {
+  --panel-size: var(--popover-width, min(288px, calc(100vw - 20px)));
+  position: fixed;
+  position-anchor: --workspace-control;
+  inset: auto 10px 66px auto;
+  margin: 0;
+  inline-size: var(--panel-size);
+  &[data-side='bottom'] { inset: 43px auto auto 10px; }
+  &:focus { outline: none; }
+}
+@supports (top: anchor(bottom)) {
+  .workspace-popover {
+    --anchor-inline: anchor(left, 10px);
+    inset-inline-start: clamp(10px, var(--anchor-inline), calc(100vw - var(--panel-size) - 10px));
+    inset-inline-end: auto;
+    inset-block-end: calc(anchor(top, 66px) + var(--popover-offset, 8px));
+    &[data-align='center'] { --anchor-inline: calc(anchor(center, 50%) - var(--panel-size) / 2); }
+    &[data-align='end'] { --anchor-inline: calc(anchor(right, 100%) - var(--panel-size)); }
+    &[data-side='bottom'] {
+      inset-inline-start: clamp(10px, var(--anchor-inline), calc(100vw - var(--panel-size) - 10px));
+      inset-inline-end: auto;
+      inset-block-start: calc(anchor(bottom, 35px) + var(--popover-offset, 8px));
+      inset-block-end: auto;
+    }
+  }
+}

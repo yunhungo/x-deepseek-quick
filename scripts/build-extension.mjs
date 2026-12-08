@@ -5,17 +5,15 @@
  */
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { fileCardStyles } from './file-card-styles.mjs';
 import { sourceAlias } from './source-alias.mjs';
 import { compile } from 'sass';
 import { build } from 'vite';
 const extensionRoot = new URL('../extension/', import.meta.url);
 const output = new URL('../extension/dist/', import.meta.url);
-// Extension CSP permits local stylesheets. Extract the library's FileCard CSS at build time.
 await mkdir(new URL('icons/', output), { recursive: true });
-// Remove the retired debugger module from this fixed build output.
-await Promise.all(['accessibility.js', 'api-key-settings.js', 'switcher.js', 'switcher.html', 'workspace-assets/SettingsSelect.js'].map((file) =>
-  rm(new URL(file, output), { force: true })));
+// Keep generated chunks in sync with the workspace entry after dependencies are removed or split.
+await Promise.all(['accessibility.js', 'api-key-settings.js', 'switcher.js', 'switcher.html', 'workspace-assets/'].map((file) =>
+  rm(new URL(file, output), { force: true, recursive: true })));
 for (const file of [
   'manifest.json',
   'bootstrap.js',
@@ -108,15 +106,6 @@ await build({
   resolve: { alias: sourceAlias },
   publicDir: false,
   base: './',
-  plugins: [{
-    name: 'attachment-styles',
-    generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'workspace-assets/file-card.css', source: fileCardStyles });
-    },
-    transformIndexHtml() {
-      return [{ tag: 'link', attrs: { rel: 'stylesheet', href: './workspace-assets/file-card.css' }, injectTo: 'head' }];
-    },
-  }],
   build: {
     outDir: fileURLToPath(output),
     emptyOutDir: false,

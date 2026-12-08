@@ -9,7 +9,6 @@ import { createRoot } from 'react-dom/client';
 import { getChat } from '@/extension/api-keys.js';
 import { loadHistory } from '@/extension/workspace/conversation-history';
 import { Workspace } from '@/extension/workspace/Workspace/Workspace';
-import 'virtual:file-card.css';
 
 async function openWorkspace() {
   const id = new URLSearchParams(location.search).get('chat');

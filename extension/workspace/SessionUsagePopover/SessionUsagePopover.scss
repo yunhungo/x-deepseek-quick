@@ -7,16 +7,16 @@
   flex: 0 0 30px;
   inline-size: 30px;
   padding: 0;
-  border-color: var(--line);
+  background: transparent;
   border-radius: var(--radius-control);
-  color: var(--muted);
 
   .workspace-icon { inline-size: 15px; block-size: 15px; }
-  &[data-state='open'] { background: var(--selected); border-color: var(--accent-line); color: var(--accent-text); }
+  &:hover:enabled { background: var(--hover); color: var(--ink); }
+  &[data-state='open'] { background: var(--tool-selected); color: var(--accent-text); }
 }
 .message-usage-card.session-usage-card {
-  inline-size: min(308px, calc(100vw - 20px));
-  max-block-size: var(--radix-popover-content-available-height, 65dvh);
+  --popover-width: min(308px, calc(100vw - 20px));
+  max-block-size: 65dvh;
   .session-usage-overview { margin: 0; }
   .usage-unit-rates { margin-block-start: 2px; }
   .session-usage-models { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
