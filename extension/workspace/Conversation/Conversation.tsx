@@ -28,6 +28,7 @@ import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon
 import type { ModelPricing } from '@/extension/workspace/pricing';
 import { createTranscript, outgoingParts, toThreadMessage, transcript } from '@/extension/workspace/chat-transcript';
 import { aggregateSessionUsage, completedReplyUsage } from '@/extension/workspace/session-usage';
+import { createStreamSpeed } from '@/extension/workspace/stream-speed';
 import './Conversation.scss';
 
 type Props = {
@@ -93,7 +94,10 @@ export default function Conversation({ id, entry, connection, preferred, profile
   }), [connection, source, effort, serviceTier, webSearch, profile.id, profile.baseURL]);
   const request = useRef(currentRequest);
   useLayoutEffect(() => { request.current = currentRequest; }, [currentRequest]);
-  const [transport] = useState(() => createTransport(() => request.current));
+  const [{ transport, speed }] = useState(() => {
+    const telemetry = createStreamSpeed(completedReplies);
+    return { transport: createTransport(() => request.current, telemetry), speed: telemetry };
+  });
 
   const sending = useRef(false);
   const saveQueue = useRef(Promise.resolve(true));
@@ -127,8 +131,9 @@ export default function Conversation({ id, entry, connection, preferred, profile
   }, [searchEnabled, writeSnapshot]);
 
   // Only replace the billing snapshot at transcript boundaries, never on token updates.
-  function captureCompletedReplies(messages: WorkspaceMessage[]) {
+  function captureCompletedReplies(messages: WorkspaceMessage[], discardSpeed = false) {
     const next = completedReplyUsage(messages);
+    speed.setHistory(next, discardSpeed);
     setCompletedReplies((previous) => next.length === previous.length && next.every((info, index) => info === previous[index])
       ? previous : next);
   }
@@ -258,7 +263,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
       } }];
       if (!await persist(next)) return;
       chat.setMessages(next);
-      captureCompletedReplies(next);
+      captureCompletedReplies(next, true);
       await chat.regenerate();
     } finally { sending.current = false; }
   }
@@ -287,7 +292,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
             canSearch={canSearch} webSearch={webSearch} onSearchChange={changeSearch}
             locked={locked} running={running} status={status} onSettings={onOpenSettings}
             initialDraft={restoredDraft} onDraftChange={onDraftChange}
-            onModelChange={onModelChange} onEffortChange={setEffort} sessionUsage={sessionUsage} />
+            onModelChange={onModelChange} onEffortChange={setEffort} sessionUsage={sessionUsage} speed={speed} />
       }>
             {pageTools.map((part) => <ToolActivity key={part.toolCallId} part={part} source={source} canRespond={!running && !saving}
               onApproval={(approvalId, approved) => { void chat.addToolApprovalResponse({ id: approvalId, approved }); }} />)}

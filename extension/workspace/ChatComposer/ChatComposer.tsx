@@ -14,6 +14,8 @@ import { ChatAttachment } from '@/extension/workspace/ChatAttachment/ChatAttachm
 import { ThinkingControl } from '@/extension/workspace/ThinkingControl/ThinkingControl';
 import { SessionUsagePopover } from '@/extension/workspace/SessionUsagePopover/SessionUsagePopover';
 import type { SessionUsage } from '@/extension/workspace/session-usage';
+import { StreamSpeedPopover } from '@/extension/workspace/StreamSpeedPopover/StreamSpeedPopover';
+import type { StreamSpeed } from '@/extension/workspace/stream-speed';
 import './ChatComposer.scss';
 
 type Props = {
@@ -33,6 +35,7 @@ type Props = {
   running: boolean;
   status: string;
   sessionUsage: SessionUsage;
+  speed: StreamSpeed;
   initialDraft?: Draft;
   toolbarActions: Element | null;
   onDraftChange: (draft: Draft) => void;
@@ -43,7 +46,7 @@ type Props = {
 };
 
 export const ChatComposer = memo(function ChatComposer({ profileId, connection, preferred, catalog, levels, effort, connected, locked, running, status, initialDraft, onDraftChange, toolbarActions,
-  canSearch, webSearch, onSearchChange, onSettings, onModelChange, onEffortChange, canAccelerate, serviceTier, onServiceTierChange, sessionUsage }: Props) {
+  canSearch, webSearch, onSearchChange, onSettings, onModelChange, onEffortChange, canAccelerate, serviceTier, onServiceTierChange, sessionUsage, speed }: Props) {
   const aui = useAui();
   const text = useAuiState((state) => state.composer.text);
   const attachments = useAuiState((state) => state.composer.attachments);
@@ -85,8 +88,10 @@ export const ChatComposer = memo(function ChatComposer({ profileId, connection, 
       <div className='chat-files composer-attachments'>
         <ComposerPrimitive.Attachments>{() => <ChatAttachment removable />}</ComposerPrimitive.Attachments>
       </div>
-      <ComposerPrimitive.Input aria-label='消息' placeholder='输入消息…' rows={1}
-        unstable_insertNewlineOnTouchEnter addAttachmentOnPaste={false} />
+      <ComposerPrimitive.Input asChild aria-label='消息' placeholder='输入消息…'
+        unstable_insertNewlineOnTouchEnter addAttachmentOnPaste={false}>
+        <textarea rows={1} />
+      </ComposerPrimitive.Input>
       <div className='composer-toolbar'>
         <ComposerPrimitive.AddAttachment multiple className='icon-control quiet-control' aria-label='添加文件' title='添加文件' disabled={locked}>
           <WorkspaceIcon name='plus' />
@@ -100,6 +105,7 @@ export const ChatComposer = memo(function ChatComposer({ profileId, connection, 
         <ThinkingControl profileId={profileId} connection={connection} levels={levels} effort={effort}
           disabled={locked || !connected} onChange={onEffortChange} />
         {sessionUsage.replyCount > 0 && <SessionUsagePopover usage={sessionUsage} onOpenSettings={onSettings} />}
+        <StreamSpeedPopover speed={speed} />
         {(attachmentError || status) && <span className='composer-status' role='status'>{attachmentError || status}</span>}
         <div className='composer-actions'>
           <ModelMenu connection={connection} preferred={preferred} catalog={catalog} disabled={locked}

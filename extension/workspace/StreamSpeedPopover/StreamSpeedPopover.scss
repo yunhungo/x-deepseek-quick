@@ -1,0 +1,120 @@
+/*
+ * @created 2026-12-08
+ * @description 布局速度按钮和亮暗主题的纯 CSS 与 SVG 速度弹层
+ * @author yunhungo
+ */
+.composer-toolbar > .stream-speed-trigger {
+  anchor-name: --stream-speed-anchor;
+  inline-size: 56px;
+  flex: 0 0 56px;
+  gap: 4px;
+  padding: 0 4px;
+  background: transparent;
+  font: 550 12px/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+
+  small { margin-inline-start: 1px; font-size: 10px; font-weight: 500; }
+  &[data-live] { color: var(--ink); }
+  &:hover:enabled { background: var(--hover); color: var(--ink); }
+  &[data-state='open'] { background: var(--selected); color: var(--accent-text); }
+}
+.stream-speed-pulse { inline-size: 4px; block-size: 4px; flex: 0 0 4px; border-radius: 50%; background: var(--accent); visibility: hidden; }
+[data-live] > .stream-speed-pulse { visibility: visible; animation: stream-speed-breathe 1.55s ease-in-out infinite alternate; }
+
+.stream-speed-panel {
+  position: fixed;
+  position-anchor: --stream-speed-anchor;
+  inset: auto 0 66px;
+  margin: 0 auto;
+  z-index: 25;
+  inline-size: min(324px, calc(100vw - 20px));
+  max-block-size: min(340px, 76vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--popover);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  user-select: text;
+
+  &:focus { outline: none; }
+  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; }
+  h3 { margin: 0; font-size: 14px; font-weight: 660; }
+  footer { flex-wrap: wrap; padding-block-start: 7px; border-block-start: 1px solid var(--line); color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+  footer:empty { display: none; }
+}
+@supports (inset-block-end: anchor(top)) {
+  .stream-speed-panel {
+    inset-block-end: calc(anchor(top, 66px) + 8px);
+    inset-inline-start: clamp(10px, calc(anchor(center, 50%) - 162px), max(10px, calc(100vw - 334px)));
+    inset-inline-end: auto;
+    margin: 0;
+  }
+}
+.stream-speed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 11px;
+  &[data-live] { color: var(--accent-text); background: var(--selected); border-color: var(--accent-line); }
+}
+.stream-speed-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 10px 0 6px;
+
+  > div { min-inline-size: 0; }
+  > div + div { padding-inline-start: 10px; border-inline-start: 1px solid var(--line); }
+  dt { color: var(--muted); font-size: 11px; }
+  dd { margin: 0; font: 650 17px/1.35 var(--font-mono); white-space: nowrap; }
+  div:first-child dd { color: var(--accent-text); }
+  small { color: var(--muted); font: 550 10px var(--font-ui); }
+}
+.stream-speed-chart, .stream-speed-chart-space { display: block; inline-size: 100%; aspect-ratio: 292 / 116; }
+.stream-speed-chart-space { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+.stream-speed-chart { cursor: crosshair; }
+.stream-speed-chart .speed-grid { stroke: var(--line); stroke-dasharray: 2 4; }
+.speed-gradient-start, .speed-gradient-end { stop-color: var(--accent); }
+.speed-gradient-start { stop-opacity: .22; }
+.speed-gradient-end { stop-opacity: 0; }
+.speed-tick { fill: var(--muted); font: 9px var(--font-mono); dominant-baseline: middle; }
+.speed-average { stroke: var(--accent); stroke-opacity: .55; stroke-dasharray: 5 4; }
+.speed-line { fill: none; stroke: var(--accent); stroke-width: 1.9; stroke-linecap: round; }
+.speed-end, .speed-halo { fill: var(--accent); }
+.speed-halo { opacity: .2; animation: stream-speed-halo 1.55s ease-in-out infinite alternate; }
+.speed-inspection { animation: stream-speed-scrub-in 100ms ease-out; }
+.speed-inspection line { stroke: var(--muted); stroke-dasharray: 2 3; }
+.speed-inspection circle { fill: var(--popover); stroke: var(--accent); stroke-width: 2; }
+@keyframes stream-speed-breathe { from { opacity: .32; } to { opacity: 1; } }
+@keyframes stream-speed-halo { from { opacity: .12; } to { opacity: .32; } }
+@keyframes stream-speed-scrub-in { from { opacity: .3; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-live] > .stream-speed-pulse, .speed-halo, .speed-inspection { animation: none; }
+}
+@media (max-width: 520px) {
+  .composer-toolbar:has(> .stream-speed-trigger) .search-toggle { inline-size: 30px; padding: 0; }
+  .composer-toolbar:has(> .stream-speed-trigger) .thinking-toggle { inline-size: 30px; padding: 0; }
+  .composer-toolbar:has(> .stream-speed-trigger) :is(.search-toggle, .thinking-toggle) span { display: none; }
+}
+@media (max-width: 380px) {
+  .composer-shell:has(.stream-speed-trigger) { padding-inline: 5px; }
+  .chat-composer:has(.stream-speed-trigger) { padding-inline: 5px; }
+  .composer-toolbar:has(> .stream-speed-trigger), .composer-toolbar:has(> .stream-speed-trigger) .composer-actions { gap: 3px; }
+  .composer-toolbar:has(> .stream-speed-trigger) > :is(.icon-control:first-child, .search-toggle) { flex-basis: 28px; inline-size: 28px; }
+  .composer-toolbar:has(> .stream-speed-trigger) .thinking-toggle { inline-size: 28px; }
+  .composer-toolbar:has(> .stream-speed-trigger) .thinking-picker { inline-size: 18px; }
+  .composer-toolbar:has(> .stream-speed-trigger) .model-menu-trigger { gap: 2px; font-size: 11px; }
+  .composer-toolbar:has(> .stream-speed-trigger) .model-menu-trigger > .workspace-icon { inline-size: 11px; }
+  .composer-toolbar > .stream-speed-trigger { inline-size: 46px; flex-basis: 46px; gap: 2px; font-size: 11px; }
+}
+@media (max-width: 350px) {
+  .composer-toolbar:has(> .stream-speed-trigger), .composer-toolbar:has(> .stream-speed-trigger) .composer-actions { gap: 2px; }
+}

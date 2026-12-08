@@ -15,7 +15,7 @@
   box-shadow: var(--composer-shadow);
 }
 .chat-composer:focus-within { border-color: var(--accent-line); box-shadow: var(--composer-shadow), 0 0 0 2px var(--accent-line); }
-.chat-composer textarea { inline-size: 100%; min-height: 45px; max-height: min(26vh, 175px); padding: 7px 8px; border: 0; outline: none; background: transparent; resize: none; font-size: 15px; }
+.chat-composer textarea { inline-size: 100%; min-height: 45px; max-height: min(26vh, 175px); field-sizing: content; padding: 7px 8px; border: 0; outline: none; background: transparent; resize: none; font-size: 15px; }
 .composer-toolbar, .composer-actions { display: flex; align-items: center; min-inline-size: 0; gap: 6px; user-select: none; }
 .composer-toolbar { min-block-size: 30px; flex-wrap: nowrap; }
 .composer-toolbar button { min-block-size: 30px; block-size: 30px; }

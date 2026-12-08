@@ -13,6 +13,7 @@ import type { UsageField } from './request-usage';
 import { supportsPageSelection, webSearchMode } from './provider-capabilities';
 import { createAgent } from './tool-loop-agent';
 import type { RequestOptions, WorkspaceMessage } from './tool-loop-agent';
+import { createStreamSpeed } from './stream-speed';
 
 export { createAgent };
 export type { WorkspaceMessage };
@@ -34,7 +35,7 @@ function transportMessages(messages: WorkspaceMessage[], options: RequestOptions
   });
 }
 
-export function createTransport(currentOptions: () => RequestOptions): ChatTransport<WorkspaceMessage> & { resetSearchCapability(): void } {
+export function createTransport(currentOptions: () => RequestOptions, speed = createStreamSpeed()): ChatTransport<WorkspaceMessage> & { resetSearchCapability(): void } {
   // Scope a short-lived negative result to this chat and exact request configuration.
   let rejected: { scope: string; until: number } | undefined;
   return {
@@ -47,11 +48,19 @@ export function createTransport(currentOptions: () => RequestOptions): ChatTrans
       let unavailable = Boolean(searchMode && rejected?.scope === scope && rejected.until > Date.now());
       const connection = await loadApiConnection(options.connection.provider, options.keyId, options.baseURL);
       if (!connection) throw new Error('API 配置或访问权限已变更，请检查聊天设置后重试。');
+      let speedRun: ReturnType<typeof speed.begin> | undefined;
+      const signal = messageOptions.abortSignal;
+      const stopSpeed = () => { finishSpeed(); };
+      function finishSpeed(outputTokens?: number) {
+        signal?.removeEventListener('abort', stopSpeed);
+        return speedRun?.finish(outputTokens);
+      }
       try {
         const webSearch = Boolean(searchMode && !unavailable);
         let startedAt = Date.now();
         let reportedTotal: number | undefined;
         let completeTotals = true;
+        let completeOutput = true;
         let sawStep = false;
         const reportedFields = new Set<UsageField>();
         const previous = messageOptions.messages.at(-1);
@@ -64,17 +73,25 @@ export function createTransport(currentOptions: () => RequestOptions): ChatTrans
           messageMetadata: ({ part }) => {
             if (part.type === 'start') {
               startedAt = Date.now();
+              if (!signal?.aborted) {
+                speedRun = speed.begin();
+                signal?.addEventListener('abort', stopSpeed, { once: true });
+              }
               const { model, provider } = options.connection;
               // A tool approval can resume on the same assistant message. The SDK merges metadata.
-              const reset: Partial<Record<UsageField | 'durationMs', null>> = {};
+              const reset: Partial<Record<UsageField | 'durationMs' | 'ttftMs' | 'generationMs', null>> = {};
               if (previous?.role === 'assistant' && previous.metadata) {
                 for (const field of usageFields) {
                   if (previous.metadata[field] !== undefined) reset[field] = null;
                 }
-                if (previous.metadata.durationMs !== undefined) reset.durationMs = null;
+                for (const field of ['durationMs', 'ttftMs', 'generationMs'] as const) {
+                  if (previous.metadata[field] !== undefined) reset[field] = null;
+                }
               }
               return { ...reset, createdAt: startedAt, model, provider, effort: options.effort };
             }
+            if (part.type === 'text-delta' || part.type === 'reasoning-delta') speedRun?.delta(part.text);
+            if (part.type === 'abort' || part.type === 'error') finishSpeed();
             if (part.type === 'finish-step') {
               sawStep = true;
               const step = requestUsage(part.usage, options.connection.provider);
@@ -83,6 +100,7 @@ export function createTransport(currentOptions: () => RequestOptions): ChatTrans
               }
               if (step.totalTokens === undefined) completeTotals = false;
               else reportedTotal = (reportedTotal ?? 0) + step.totalTokens;
+              if (step.outputTokens === undefined) completeOutput = false;
               if (searchMode === 'deepseek' && part.providerMetadata?.dsquick?.searchRequested === true) {
                 return { searchRequested: true as const };
               }
@@ -95,7 +113,8 @@ export function createTransport(currentOptions: () => RequestOptions): ChatTrans
                 const value = usage[field];
                 if (value !== undefined && (!sawStep || reportedFields.has(field))) tokens[field] = value;
               }
-              return { ...tokens, durationMs: Math.max(0, Date.now() - startedAt) };
+              return { ...tokens, ...finishSpeed(completeOutput ? tokens.outputTokens : undefined),
+                durationMs: Math.max(0, Date.now() - startedAt) };
             }
             if (unavailable && part.type === 'start-step') return { searchUnavailable: true as const };
             if (part.type === 'tool-call' && part.toolName === 'web_search') return { searchRequested: true as const };
@@ -103,6 +122,7 @@ export function createTransport(currentOptions: () => RequestOptions): ChatTrans
           onError: (error) => requestError(error, options.connection),
         }).sendMessages({ ...messageOptions, messages: transportMessages(messageOptions.messages, options, webSearch) });
       } catch (error) {
+        finishSpeed();
         if (messageOptions.abortSignal?.aborted) throw error;
         throw new Error(requestError(error, options.connection));
       }

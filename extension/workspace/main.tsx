@@ -3,6 +3,7 @@
  * @description 初始化指定聊天入口、来源标签页和扩展主题
  * @author yunhungo
  */
+import './zod-csp';
 import { createRoot } from 'react-dom/client';
 import { applyAppearance } from '@/extension/appearance.js';
 import { getChat, listChats } from '@/extension/api-keys.js';

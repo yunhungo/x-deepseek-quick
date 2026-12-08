@@ -24,6 +24,8 @@ export const messageMetadata = z.object({
   ...connectionSchema.partial().shape,
   effort: thinkingLevelSchema.optional(),
   durationMs: tokenCount,
+  ttftMs: tokenCount,
+  generationMs: tokenCount,
   inputTokens: tokenCount,
   outputTokens: tokenCount,
   totalTokens: tokenCount,
