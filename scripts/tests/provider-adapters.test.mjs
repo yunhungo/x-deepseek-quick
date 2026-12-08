@@ -314,13 +314,15 @@ test('DeepSeek server search events do not interfere with a real readPage approv
   assert.deepEqual(tools.map(({ type, state, toolCallId }) => [type, state, toolCallId]),
     [['tool-readPage', 'approval-requested', 'call_page']]);
   assert.equal(reads.length, 0);
-  assert.equal(reply.metadata.searchRequested, undefined);
+  assert.equal(reply.metadata.searchRequested, true);
 });
 
 for (const [status, error] of [
   [400, { error: { message: 'Unknown tool type deepseek_web_search', param: 'tools[1].type' } }],
   [422, { detail: [{ loc: ['body', 'tools', 1, 'type'], type: 'literal_error', msg: "Input should be 'function'",
     input: 'deepseek_web_search' }] }],
+  [422, { detail: [{ loc: ['body', 'tools', 2, 'type'], type: 'literal_error', msg: 'Unrecognized tool type',
+    input: 'deepseek_read_url' }] }],
 ]) {
   test(`DeepSeek gateway HTTP ${status} falls back once, keeps readPage and marks the reply`, async (t) => {
     fixtureStorage(t, { id: flash.keyId, ...flash.connection, baseURL: flash.baseURL, secret: 'fixture-key' });
@@ -336,9 +338,12 @@ for (const [status, error] of [
     assert.equal(reply.parts.find((part) => part.type === 'text')?.text, '普通回复');
     assert.equal(requests.length, 2);
     assert.equal(requests[0].url, requests[1].url);
-    assert.deepEqual(requests[0].body.tools, [...requests[1].body.tools, { type: 'deepseek_web_search' }]);
+    assert.deepEqual(requests[0].body.tools,
+      [...requests[1].body.tools, { type: 'deepseek_web_search' }, { type: 'deepseek_read_url' }]);
     assert.deepEqual(requests[1].body.tools.map((tool) => tool.function?.name), ['readPage']);
-    assert.match(requests[1].body.messages[0].content, /本轮没有联网搜索工具/);
+    assert.match(requests[0].body.messages[0].content, /当前日期：\d{4}-\d{2}-\d{2}。/);
+    assert.equal(requests[1].body.messages[0].content, requests[0].body.messages[0].content.replace(
+      /当前日期：\d{4}-\d{2}-\d{2}。需要时效信息.*$/, '本轮没有联网搜索工具。需要实时资料时请说明限制，不能声称已联网查证。'));
     const cached = await receiveSearchReply(transport);
     assert.equal(cached.metadata.searchUnavailable, true);
     assert.equal(requests.length, 3);
@@ -355,7 +360,7 @@ test('DeepSeek search metadata distinguishes casual replies, URL reads and execu
   const citation = { type: 'url_citation', url_citation: { url } };
   const completions = [
     {}, { server_tool_calls: [] }, { server_tool_calls: [read] },
-    { server_tool_calls: [search] }, { server_tool_calls: [search], annotations: [citation] },
+    { server_tool_calls: [search], annotations: null }, { server_tool_calls: [search], annotations: [citation] },
   ];
   t.mock.method(globalThis, 'fetch', async (_input, init) => {
     const delta = completions[requests.length];
@@ -369,12 +374,56 @@ test('DeepSeek search metadata distinguishes casual replies, URL reads and execu
   const { messageMetadata } = await server.ssrLoadModule('/extension/workspace/conversation-history.ts');
   for (const [index, delta] of completions.entries()) {
     const reply = await receiveSearchReply(transport);
-    assert.equal(messageMetadata.parse(reply.metadata).searchRequested, index >= 3 ? true : undefined);
+    assert.equal(messageMetadata.parse(reply.metadata).searchRequested, index >= 2 ? true : undefined);
     assert.equal(reply.metadata.searchUnavailable, undefined);
     assert.deepEqual(reply.parts.filter((part) => part.type === 'source-url').map((part) => part.url), delta.annotations ? [url] : []);
   }
   assert.equal(requests.length, completions.length);
   assert.ok(requests.every(({ tools }) => tools.some((tool) => tool.type === 'deepseek_web_search')));
+});
+
+test('DeepSeek choice events supply citation titles and usage-only chunks survive transcript persistence', async (t) => {
+  fixtureStorage(t, { id: flash.keyId, ...flash.connection, baseURL: flash.baseURL, secret: 'fixture-key' });
+  const searchUrl = 'https://example.org/news';
+  const pageUrl = 'https://example.org/page';
+  const sources = [{ url: searchUrl, title: '报道' }];
+  const page = { url: pageUrl, title: '原文' };
+  const cite = (url, title) => ({ type: 'url_citation', url_citation: { url, title } });
+  const event = (type, call) => ({ choices: [{ index: 0, delta: null, server_tool_event: { type, step: 0, call } }] });
+  const usage = { choices: [], usage: { server_tool_use: { tool_search: 1, tool_fetch: 1, tool_image_search: 1 } } };
+  t.mock.method(globalThis, 'fetch', async () => responseStream([
+    event('call_started', { type: 'deepseek_web_search' }),
+    { choices: [{ index: 0, delta: { content: '报道与原文', annotations: [cite(searchUrl, null)] } }] },
+    event('call_completed', { type: 'deepseek_web_search', sources }),
+    event('call_completed', { type: 'deepseek_read_url', page }),
+    { choices: [{ index: 0, delta: { annotations: [cite(pageUrl, pageUrl)] }, finish_reason: 'stop' }] },
+    usage,
+    usage,
+  ]));
+  const reply = await receiveSearchReply(createTransport(() => flash));
+  const { messageMetadata } = await server.ssrLoadModule('/extension/workspace/conversation-history.ts');
+  const { transcript, toThreadMessage } = await server.ssrLoadModule('/extension/workspace/chat-transcript.ts');
+  assert.deepEqual(reply.parts.filter((part) => part.type === 'source-url').map(({ url, title }) => [url, title]).sort(),
+    [[searchUrl, '报道'], [pageUrl, '原文']]);
+  assert.equal(reply.metadata.searchRequested, true);
+  assert.equal(reply.metadata.searchCalls, 3);
+  const [saved] = transcript([reply]);
+  assert.equal(toThreadMessage(saved).metadata.custom.searchCalls, 3);
+  assert.deepEqual(messageMetadata.parse({ searchRequested: true }), { searchRequested: true });
+  assert.equal(messageMetadata.parse({ searchCalls: -1 }).searchCalls, undefined);
+});
+
+test('DeepSeek reports server activity from a completed choice event without calls or usage in the final chunk', async (t) => {
+  fixtureStorage(t, { id: flash.keyId, ...flash.connection, baseURL: flash.baseURL, secret: 'fixture-key' });
+  t.mock.method(globalThis, 'fetch', async () => responseStream([
+    { choices: [{ index: 0, delta: null, server_tool_event: { type: 'call_completed', step: 0,
+      call: { type: 'deepseek_read_url', page: { url: 'https://example.org/page', title: '原文' } } } }] },
+    { choices: [{ index: 0, delta: { content: '原文', annotations: null }, finish_reason: 'stop' }] },
+  ]));
+  const reply = await receiveSearchReply(createTransport(() => flash));
+  assert.equal(reply.metadata.searchRequested, true);
+  assert.equal(reply.metadata.searchCalls, undefined);
+  assert.equal(reply.parts.some((part) => part.type === 'source-url'), false);
 });
 
 test('native adapter usage omits synthesized zeros while preserving explicitly reported zeros', async () => {

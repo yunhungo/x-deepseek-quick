@@ -117,7 +117,8 @@ for (const [provider, model, effort] of [
     assert.equal(requests.length, 1);
     const [{ url, body }] = requests;
     assert.equal(url.href, baseURL + '/chat/completions');
-    assert.deepEqual(body.tools.filter((entry) => entry.type !== 'function'), [{ type: 'deepseek_web_search' }]);
+    assert.deepEqual(body.tools.filter((entry) => entry.type !== 'function'),
+      [{ type: 'deepseek_web_search' }, { type: 'deepseek_read_url' }]);
     assert.deepEqual(body.tools.filter((entry) => entry.type === 'function').map((entry) => entry.function.name),
       effort === 'off' ? ['readPage'] : []);
     assert.equal(body.tool_choice === 'auto' || body.tool_choice === undefined, true);
@@ -151,6 +152,7 @@ test('Chat Completions search stays off for unsupported DeepSeek models and Doub
 });
 
 test('unsupported search falls back once on the same connection and preserves normal request options', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 8, 23, 58) });
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     calls.push({ url: String(input), headers: [...new Headers(init.headers)], body: JSON.parse(init.body) });
@@ -168,7 +170,8 @@ test('unsupported search falls back once on the same connection and preserves no
   assert.deepEqual(first.headers, plain.headers);
   assert.deepEqual(first.body.web_search_options, {});
   assert.equal(plain.body.web_search_options, undefined);
-  assert.match(plain.body.messages[0].content, /本轮没有联网/);
+  assert.match(first.body.messages[0].content, /当前日期：2026-12-08。需要时效信息/);
+  assert.equal(plain.body.messages[0].content, '用用户的语言回答。本轮没有联网搜索工具。需要实时资料时请说明限制，不能声称已联网查证。');
   assert.deepEqual(plain.body.messages.slice(1), first.body.messages.slice(1));
   for (const field of ['model', 'reasoning_effort', 'service_tier', 'max_completion_tokens'])
     assert.equal(plain.body[field], first.body[field]);

@@ -8,7 +8,7 @@ import type { ChatTransport } from 'ai';
 import { loadApiConnection } from '@/extension/api-keys.js';
 import { contextMessages, lastUserIndex } from './request-context';
 import { requestError } from './request-error';
-import { requestUsage, usageFields } from './request-usage';
+import { requestUsage, tokenCount, usageFields } from './request-usage';
 import type { UsageField } from './request-usage';
 import { supportsPageSelection, webSearchMode } from './provider-capabilities';
 import { createAgent } from './tool-loop-agent';
@@ -59,6 +59,7 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
         const webSearch = Boolean(searchMode && !unavailable);
         let startedAt = Date.now();
         let reportedTotal: number | undefined;
+        let searchCalls: number | undefined;
         let completeTotals = true;
         let completeOutput = true;
         let sawStep = false;
@@ -79,12 +80,12 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
               }
               const { model, provider } = options.connection;
               // A tool approval can resume on the same assistant message. The SDK merges metadata.
-              const reset: Partial<Record<UsageField | 'durationMs' | 'ttftMs' | 'generationMs', null>> = {};
+              const reset: Partial<Record<UsageField | 'durationMs' | 'ttftMs' | 'generationMs' | 'searchCalls', null>> = {};
               if (previous?.role === 'assistant' && previous.metadata) {
                 for (const field of usageFields) {
                   if (previous.metadata[field] !== undefined) reset[field] = null;
                 }
-                for (const field of ['durationMs', 'ttftMs', 'generationMs'] as const) {
+                for (const field of ['durationMs', 'ttftMs', 'generationMs', 'searchCalls'] as const) {
                   if (previous.metadata[field] !== undefined) reset[field] = null;
                 }
               }
@@ -101,8 +102,11 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
               if (step.totalTokens === undefined) completeTotals = false;
               else reportedTotal = (reportedTotal ?? 0) + step.totalTokens;
               if (step.outputTokens === undefined) completeOutput = false;
-              if (searchMode === 'deepseek' && part.providerMetadata?.dsquick?.searchRequested === true) {
-                return { searchRequested: true as const };
+              const search = part.providerMetadata?.dsquick;
+              if (searchMode === 'deepseek' && search?.searchRequested === true) {
+                const count = tokenCount(search.searchCalls);
+                if (count !== undefined) searchCalls = tokenCount((searchCalls ?? 0) + count);
+                return { searchRequested: true as const, ...(searchCalls !== undefined && { searchCalls }) };
               }
             }
             if (part.type === 'finish') {

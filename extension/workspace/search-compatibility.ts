@@ -6,7 +6,9 @@
 import { APICallError } from 'ai';
 import type { LanguageModelMiddleware } from 'ai';
 import { z } from 'zod';
+import { tokenCount } from './request-usage';
 
+export const deepSeekWebTools = ['deepseek_web_search', 'deepseek_read_url'] as const;
 const searchField = /\b(?:deepseek_(?:web_search|read_url)|web[_ -]?search(?:[_ -]options|_\d+)?)\b|联网搜索/i;
 const unsupported = /unsupported|not (?:supported|allowed|available|a valid)|does not support|unknown|unrecognized|unexpected|extra (?:inputs|fields)|extra_forbidden|not permitted|only (?:supports|accepts)|不支持|未知参数/i;
 const unrelated = /quota|rate.limit|context.length|permission|authenticat|余额|配额/i;
@@ -45,32 +47,40 @@ export function rejectsSearch(error: unknown) {
 }
 
 const webLink = z.object({ url: z.url({ protocol: /^https?$/ }), title: z.string().nullish() });
-const annotations = z.object({ choices: z.array(z.object({ delta: z.object({
-  annotations: z.array(z.unknown()).optional(),
-  server_tool_calls: z.array(z.unknown()).nullish().catch(undefined),
-}).nullish() })) });
 const citation = z.object({ type: z.literal('url_citation'), url_citation: webLink });
 const searchStep = z.object({ calls: z.array(z.unknown()) });
-const searchCall = z.object({ type: z.literal('deepseek_web_search') });
-const searchResult = z.object({ sources: z.array(z.unknown()).optional(), page: z.unknown().optional() });
+const searchCall = z.object({
+  type: z.enum(deepSeekWebTools),
+  sources: z.array(z.unknown()).nullish().catch(undefined),
+  page: z.unknown().optional(),
+});
+const chatChunk = z.object({
+  choices: z.array(z.object({
+    delta: z.object({
+      annotations: z.array(z.unknown()).nullish().catch(undefined),
+      server_tool_calls: z.array(z.unknown()).nullish().catch(undefined),
+    }).nullish().catch(undefined),
+    server_tool_event: z.object({
+      type: z.enum(['call_started', 'call_completed']),
+      call: searchCall,
+    }).nullish().catch(undefined),
+  })).optional().catch(undefined),
+  usage: z.object({
+    server_tool_use: z.object({
+      tool_search: z.unknown().optional(),
+      tool_fetch: z.unknown().optional(),
+      tool_image_search: z.unknown().optional(),
+    })
+      .nullish().catch(undefined),
+  }).nullish().catch(undefined),
+});
 
-function containsDeepSeekSearch(steps: unknown[]) {
-  return steps.some((step) => searchStep.safeParse(step).data?.calls.some((call) => searchCall.safeParse(call).success));
-}
-
-function resultTitles(steps: unknown[]) {
-  const titles = new Map<string, string>();
-  for (const step of steps) {
-    for (const call of searchStep.safeParse(step).data?.calls ?? []) {
-      const result = searchResult.safeParse(call).data;
-      if (!result) continue;
-      for (const entry of [...(result.sources ?? []), result.page]) {
-        const link = webLink.safeParse(entry).data;
-        if (link?.title) titles.set(link.url, link.title);
-      }
-    }
+function addResultTitles(titles: Map<string, string>, { sources, page }: z.infer<typeof searchCall>) {
+  for (const entry of [...(sources ?? []), page]) {
+    const link = webLink.safeParse(entry).data;
+    const title = link?.title?.trim();
+    if (link && title && title !== link.url) titles.set(link.url, title);
   }
-  return titles;
 }
 
 // DeepSeek's choice.server_tool_event and delta.server_tool_calls are server-side
@@ -81,25 +91,57 @@ export const chatCitations: LanguageModelMiddleware = {
   async wrapStream({ doStream }) {
     const result = await doStream();
     const seen = new Set<string>();
+    const titles = new Map<string, string>();
+    const untitled = new Set<string>();
     let searchRequested = false;
+    let searchCalls: number | undefined;
     return { ...result, stream: result.stream.pipeThrough(new TransformStream({
       transform(part, controller) {
-        if (part.type === 'finish' && searchRequested) {
-          controller.enqueue({ ...part, providerMetadata: { ...part.providerMetadata,
-            dsquick: { ...part.providerMetadata?.dsquick, searchRequested: true } } });
+        if (part.type === 'finish') {
+          for (const url of untitled) {
+            controller.enqueue({ type: 'source', sourceType: 'url', id: crypto.randomUUID(), url, title: titles.get(url) });
+          }
+          controller.enqueue(searchRequested ? { ...part, providerMetadata: { ...part.providerMetadata,
+            dsquick: { ...part.providerMetadata?.dsquick, searchRequested: true,
+              ...(searchCalls !== undefined && { searchCalls }) } } } : part);
           return;
         }
         if (part.type !== 'raw') { controller.enqueue(part); return; }
-        const delta = annotations.safeParse(part.rawValue).data?.choices[0]?.delta;
-        if (delta?.server_tool_calls && containsDeepSeekSearch(delta.server_tool_calls)) searchRequested = true;
+        const chunk = chatChunk.safeParse(part.rawValue).data;
+        const usage = chunk?.usage?.server_tool_use;
+        if (usage) {
+          const total = (tokenCount(usage.tool_search) ?? 0) + (tokenCount(usage.tool_fetch) ?? 0) +
+            (tokenCount(usage.tool_image_search) ?? 0);
+          // Usage snapshots are cumulative within one provider request.
+          if (total > 0 && Number.isSafeInteger(total)) {
+            searchCalls = total;
+            searchRequested = true;
+          }
+        }
+        const choice = chunk?.choices?.[0];
+        if (choice?.server_tool_event) {
+          searchRequested = true;
+          addResultTitles(titles, choice.server_tool_event.call);
+        }
+        const delta = choice?.delta;
+        for (const entry of delta?.server_tool_calls ?? []) {
+          for (const value of searchStep.safeParse(entry).data?.calls ?? []) {
+            const call = searchCall.safeParse(value).data;
+            if (!call) continue;
+            searchRequested = true;
+            addResultTitles(titles, call);
+          }
+        }
         if (!delta?.annotations?.length) return;
-        const titles = resultTitles(delta.server_tool_calls ?? []);
         for (const item of delta.annotations) {
           const link = citation.safeParse(item).data?.url_citation;
           if (!link || seen.has(link.url)) continue;
+          const suppliedTitle = link.title?.trim();
+          const title = suppliedTitle && suppliedTitle !== link.url ? suppliedTitle : titles.get(link.url);
+          if (!title) { untitled.add(link.url); continue; }
+          untitled.delete(link.url);
           seen.add(link.url);
-          controller.enqueue({ type: 'source', sourceType: 'url', id: crypto.randomUUID(), url: link.url,
-            title: link.title || titles.get(link.url) });
+          controller.enqueue({ type: 'source', sourceType: 'url', id: crypto.randomUUID(), url: link.url, title });
         }
       },
     })) };

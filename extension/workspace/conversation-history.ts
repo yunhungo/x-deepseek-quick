@@ -19,6 +19,7 @@ export const messageMetadata = z.object({
   contextStart: z.literal(true).optional(),
   searchUnavailable: z.literal(true).optional(),
   searchRequested: z.literal(true).optional(),
+  searchCalls: tokenCount,
   failure: z.string().max(400).optional(),
   outcome: z.enum(['length', 'stopped', 'interrupted', 'filtered']).optional(),
   ...connectionSchema.partial().shape,

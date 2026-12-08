@@ -24,7 +24,7 @@ const seconds = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 export const MessageUsagePopover = memo(function MessageUsagePopover({ info, pricing, onOpenSettings }: Props) {
   const [open, setOpen] = useState(false);
   const { model, provider, effort, durationMs, inputTokens, outputTokens, totalTokens,
-    cacheReadTokens, cacheWriteTokens, reasoningTokens } = info;
+    cacheReadTokens, cacheWriteTokens, reasoningTokens, searchCalls } = info;
   const hasUsage = usageFields.some((field) => info[field] !== undefined);
   const resolved = model ? resolvePricing(model, pricing) : undefined;
   const rate = resolved?.pricing;
@@ -39,6 +39,7 @@ export const MessageUsagePopover = memo(function MessageUsagePopover({ info, pri
     <dl className='usage-rows'>
       <dt>模型</dt><dd>{model ?? '未记录'}</dd>
       {effortLabel && <><dt>思考模式</dt><dd>{effortLabel}</dd></>}
+      {searchCalls !== undefined && <><dt>联网调用</dt><dd>{number.format(searchCalls)} 次</dd></>}
       {durationMs !== undefined && <><dt>耗时</dt><dd>{durationMs < 1_000
         ? `${number.format(durationMs)} 毫秒` : `${seconds.format(durationMs / 1_000)} 秒`}</dd></>}
     </dl>

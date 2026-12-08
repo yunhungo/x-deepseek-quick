@@ -13,7 +13,7 @@ import { apiFetch } from '@/extension/chat-host.js';
 import type { Connection, ServiceTier, ThinkingLevel } from './config';
 import { isDeepSeekModel, isOpenAIReasoningModel, isThinking, webSearchMode } from './provider-capabilities';
 import { tokenCount } from './request-usage';
-import { chatCitations } from './search-compatibility';
+import { chatCitations, deepSeekWebTools } from './search-compatibility';
 
 export type ModelOptions = {
   connection: Connection;
@@ -55,12 +55,19 @@ function createCompatibleModel({ connection, effort, serviceTier, webSearch }: M
     includeUsage: true,
     convertUsage,
     transformRequestBody({ max_tokens, ...body }) {
-      const tools: unknown[] = Array.isArray(body.tools) ? body.tools : [];
+      const tools: unknown[] = Array.isArray(body.tools) ? [...body.tools] : [];
+      if (search === 'deepseek') {
+        for (const type of deepSeekWebTools) {
+          if (!tools.some((tool) => tool !== null && typeof tool === 'object' && 'type' in tool && tool.type === type)) {
+            tools.push({ type });
+          }
+        }
+      }
       return {
         ...body,
         ...(usesOpenAIReasoning ? { max_completion_tokens: max_tokens } : { max_tokens }),
         ...(search === 'request' ? { web_search_options: {} } : {}),
-        ...(search === 'deepseek' ? { tools: [...tools, { type: 'deepseek_web_search' }] } : {}),
+        ...(search === 'deepseek' ? { tools } : {}),
         ...(hasThinkingToggle ? { thinking: { type: thinking ? 'enabled' : 'disabled' } } : {}),
         ...((hasThinkingToggle ? thinking : effort !== 'off') ? { reasoning_effort: effort } : {}),
         ...(serviceTier !== 'auto' ? { service_tier: serviceTier } : {}),
