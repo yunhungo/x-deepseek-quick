@@ -7,8 +7,9 @@ import { ToolLoopAgent, stepCountIs, tool, wrapLanguageModel } from 'ai';
 import type { InferAgentUIMessage } from 'ai';
 import { z } from 'zod';
 import { isThinking, providerCapabilities, supportsPageSelection, supportsWebSearch, webSearchMode } from './provider-capabilities';
-import { createModel, modelAdapter } from './provider-models';
+import { createModel, modelAdapter, usesDeepSeekFiles } from './provider-models';
 import type { ModelOptions } from './provider-models';
+import { deepSeekDocumentMessages } from './deepseek-files';
 import { readSelection } from './page-source';
 import type { PageSource } from './page-source';
 import type { HistoryMessage } from './conversation-history';
@@ -82,7 +83,7 @@ export async function createAgent(options: RequestOptions, apiKey: string, onSea
     // chatCitations forwards only normalized DeepSeek progress as raw parts for UI metadata.
     prepareCall: (call) => ({ ...call, includeRawChunks: webSearch && webSearchMode(connection) === 'deepseek' }),
     prepareStep: ({ messages, stepNumber }) => ({
-      messages: prepareAgentMessages(messages, {
+      messages: prepareAgentMessages(usesDeepSeekFiles(connection) ? deepSeekDocumentMessages(messages) : messages, {
         keepToolHistory: pageToolEnabled,
         keepTurnReasoning: capabilities.supportsToolsWhileThinking && (pageToolEnabled || Boolean(searchTool)),
         keepHostedResults: stepNumber > 0 && Boolean(searchTool),

@@ -14,6 +14,7 @@ import { supportsPageSelection, webSearchMode } from './provider-capabilities';
 import { createAgent } from './tool-loop-agent';
 import type { RequestOptions, WorkspaceMessage } from './tool-loop-agent';
 import { createStreamSpeed } from './stream-speed';
+import { createDeepSeekFileCache } from './deepseek-files';
 import { createSearchActivity, SearchActivityBatch, searchActivityUpdate } from './search-activity';
 
 export { createAgent };
@@ -39,6 +40,7 @@ function transportMessages(messages: WorkspaceMessage[], options: RequestOptions
 }
 
 export function createTransport(currentOptions: () => RequestOptions, speed = createStreamSpeed()): ChatTransport<WorkspaceMessage> & { resetSearchCapability(): void } {
+  const deepSeekFileCache = createDeepSeekFileCache();
   // Scope a short-lived negative result to this chat and exact request configuration.
   let rejected: { scope: string; until: number } | undefined;
   return {
@@ -77,7 +79,7 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
           return { searchRequested: true as const, searchSteps: published };
         }
         return await new DirectChatTransport({
-          agent: await createAgent({ ...options, webSearch }, connection.apiKey, () => {
+          agent: await createAgent({ ...options, webSearch, deepSeekFileCache }, connection.apiKey, () => {
             unavailable = true;
             rejected = { scope, until: Date.now() + 5 * 60_000 };
           }),

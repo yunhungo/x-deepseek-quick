@@ -22,9 +22,78 @@ const { supportsPageSelection } = await server.ssrLoadModule('/extension/workspa
 const { prepareAgentMessages } = await server.ssrLoadModule('/extension/workspace/request-context.ts');
 
 const source = { id: 7, url: 'https://example.org/article', host: 'example.org' };
+const { createDeepSeekFileCache } = await server.ssrLoadModule('/extension/workspace/deepseek-files.ts');
+
 const openai = { connection: { provider: 'openai', model: 'gpt-6-sol' }, effort: 'high',
   baseURL: 'https://example.org/v1', keyId: 'workspace', webSearch: false, serviceTier: 'auto',
   usePageSelection: true, source };
+
+test('model settings keep catalog priority, provider defaults and legacy fallbacks independent', () => {
+  const catalog = [{ id: 'deepseek-v4-pro', levels: ['off', 'medium', 'unknown'] }];
+  const deepseek = { provider: 'deepseek', model: 'deepseek-v4-pro' };
+  assert.deepEqual(thinkingLevels(deepseek, catalog), ['off', 'medium']);
+  assert.deepEqual(thinkingLevels(deepseek, []), ['off', 'low', 'high', 'max']);
+  assert.deepEqual(thinkingLevels({ ...deepseek, model: 'constructor' }, []), ['off']);
+  assert.deepEqual(thinkingLevels({ provider: 'doubao', model: 'doubao-seed-2-1-lite-260915' }, []),
+    ['off', 'low', 'medium', 'high']);
+  assert.deepEqual(thinkingLevels(openai.connection, []), ['off', 'none', 'low', 'medium', 'high', 'xhigh', 'max']);
+  assert.deepEqual(thinkingLevels({ provider: 'anthropic', model: deepseek.model }, catalog), ['off']);
+  assert.deepEqual(thinkingLevels({ provider: 'google', model: deepseek.model }, catalog), ['off']);
+  assert.equal(thinkingLabel('doubao', 'off'), '快速回答');
+  assert.equal(thinkingLabel('custom', 'off'), '自动');
+  assert.equal(thinkingLabel('deepseek', 'high'), '高');
+  assert.equal(supportsFastMode(openai.connection), true);
+  assert.equal(supportsFastMode({ provider: 'deepseek', model: 'gpt-6-sol' }), false);
+});
+
+test('DeepSeek Flash uploads a text attachment separately and renews a rejected file reference on retry', async (t) => {
+  const calls = [];
+  let chatCount = 0;
+  const contents = 'This attachment begins and ends here.\n';
+  const receipt = { id: 'file-xr-fixture', expires_at: Math.floor(Date.now() / 1000) + 3600 };
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const path = new URL(url).pathname;
+    const headers = new Headers(init.headers);
+    if (path === '/v1/files') {
+      const file = init.body.get('file');
+      calls.push({ path, authentication: headers.get('authorization'), filename: file.name, text: await file.text() });
+      return Response.json(receipt);
+    }
+    calls.push({ path, beta: headers.get('anthropic-beta'), body: JSON.parse(init.body) });
+    chatCount++;
+    if (chatCount === 2) {
+      return Response.json({ error: { code: 'file_reference_unavailable', message: 'fixture expired' } }, { status: 400 });
+    }
+    return Response.json({ error: { message: 'fixture request captured' } }, { status: 400 });
+  });
+  const options = {
+    ...openai, connection: { provider: 'anthropic', model: 'deepseek-flash' },
+    effort: 'off', webSearch: true, usePageSelection: false, deepSeekFileCache: createDeepSeekFileCache(),
+  };
+  const messages = [{ role: 'user', content: [
+    { type: 'text', text: '看附件并联网查证' },
+    { type: 'text', text: `<attachment name="note.txt">\n${contents}\n</attachment>`,
+      providerOptions: { dsquick: { filename: 'note.txt', id: 'attachment-fixture' } } },
+  ] }];
+  for (let turn = 0; turn < 3; turn++) {
+    const agent = await createAgent(options, 'fixture-key');
+    const stream = await agent.stream({ messages, onError() {} });
+    await stream.consumeStream();
+  }
+  assert.deepEqual(calls.map(({ path }) => path), [
+    '/v1/files', '/v1/messages', '/v1/messages', '/v1/files', '/v1/messages',
+  ]);
+  assert.deepEqual(calls[0], {
+    path: '/v1/files', authentication: 'Bearer fixture-key', filename: 'note.txt', text: contents,
+  });
+  for (const call of calls.filter(({ path }) => path === '/v1/messages')) {
+    assert.ok(call.beta.split(',').includes('files-api-2025-04-14'));
+    assert.ok(call.body.tools.some((tool) => tool.type === 'web_search_20250305'));
+    const documents = call.body.messages[0].content.filter((part) => part.type === 'document');
+    assert.deepEqual(documents.map(({ source }) => source), [{ type: 'file', file_id: receipt.id }]);
+    assert.ok(!JSON.stringify(call.body).includes(contents.trim()));
+  }
+});
 
 test('model settings keep catalog priority, provider defaults and legacy fallbacks independent', () => {
   const catalog = [{ id: 'deepseek-v4-pro', levels: ['off', 'medium', 'unknown'] }];

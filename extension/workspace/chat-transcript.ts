@@ -58,7 +58,7 @@ export function createTranscript() {
 }
 
 // The assistant-ui text adapter adds this envelope for the model. Keep the original whitespace in previews.
-function documentBody(text: string): string {
+export function documentBody(text: string): string {
   const opening = /^<attachment name="[^"]*">\n/.exec(text);
   const closing = '\n</attachment>';
   return opening && text.endsWith(closing) ? text.slice(opening[0].length, -closing.length) : text;

@@ -14,6 +14,7 @@ import type { Connection, ServiceTier, ThinkingLevel } from './config';
 import { isDeepSeekModel, isOpenAIReasoningModel, isThinking, webSearchMode } from './provider-capabilities';
 import { tokenCount } from './request-usage';
 import { chatCitations, deepSeekWebTools } from './search-compatibility';
+import { createDeepSeekFileCache, deepSeekFilesFetch } from './deepseek-files';
 
 export type ModelOptions = {
   connection: Connection;
@@ -21,6 +22,7 @@ export type ModelOptions = {
   effort: ThinkingLevel;
   serviceTier: ServiceTier;
   webSearch: boolean;
+  deepSeekFileCache?: ReturnType<typeof createDeepSeekFileCache>;
 };
 
 type ModelConfig = { baseURL: string; apiKey: string; fetch: typeof fetch };
@@ -122,10 +124,18 @@ export function modelAdapter(provider: Connection['provider']) {
   return adapters[apiProviders[provider].protocol];
 }
 
+export function usesDeepSeekFiles(connection: Connection): boolean {
+  return connection.provider === 'anthropic' && connection.model === 'deepseek-flash';
+}
+
 export function createModel(options: ModelOptions, apiKey: string) {
+  const fetch: typeof apiFetch = (input, init) =>
+    apiFetch(input, { ...init, redirect: 'error', credentials: 'omit' });
   return modelAdapter(options.connection.provider).createModel(options, {
     baseURL: options.baseURL,
     apiKey,
-    fetch: (input, init) => apiFetch(input, { ...init, redirect: 'error', credentials: 'omit' }),
+    fetch: usesDeepSeekFiles(options.connection)
+      ? deepSeekFilesFetch(fetch, options.baseURL, apiKey, options.deepSeekFileCache ?? createDeepSeekFileCache())
+      : fetch,
   });
 }
