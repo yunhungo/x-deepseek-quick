@@ -5,7 +5,7 @@
  */
 import type { CompleteAttachment, ReasoningMessagePart, SourceMessagePart, TextMessagePart, ThreadMessageLike } from '@assistant-ui/react';
 import type { WorkspaceMessage } from './agent';
-import { historyPart, messageMetadata } from './conversation-history';
+import { historyPart, messageMetadata, settleStoredSearch } from './conversation-history';
 import type { HistoryMessage } from './conversation-history';
 
 type SavedAttachment = CompleteAttachment & { bytes?: number; storedTextSize?: boolean };
@@ -38,11 +38,12 @@ function visibleMessage({ id, role, parts, metadata }: WorkspaceMessage): Histor
     return [];
   });
   const info = messageMetadata.safeParse(metadata).data;
-  return content.length ? [{ id, role, parts: content, ...(info && { metadata: info }) }] : [];
+  return content.length || (role === 'assistant' && info?.searchSteps?.length)
+    ? [{ id, role, parts: content, ...(info && { metadata: info }) }] : [];
 }
 
 export function transcript(messages: WorkspaceMessage[]): HistoryMessage[] {
-  return messages.flatMap(visibleMessage);
+  return messages.flatMap(visibleMessage).map((message) => settleStoredSearch(message));
 }
 
 export function createTranscript() {

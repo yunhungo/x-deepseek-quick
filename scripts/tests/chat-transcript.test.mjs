@@ -16,10 +16,12 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => server.close());
-const { outgoingParts, toThreadMessage, transcript } =
+const { createTranscript, outgoingParts, toThreadMessage, transcript } =
   await server.ssrLoadModule('/extension/workspace/chat-transcript.ts');
 const { contextMessages } = await server.ssrLoadModule('/extension/workspace/request-context.ts');
 const { parseHistory, historyPrefix } = await server.ssrLoadModule('/extension/workspace/conversation-history.ts');
+const { createSearchActivity, searchActivityUpdate, searchStepsSchema } =
+  await server.ssrLoadModule('/extension/workspace/search-activity.ts');
 
 function stored(messages) {
   const id = crypto.randomUUID();
@@ -109,4 +111,44 @@ test('reasoning and per-request metadata survive storage without retaining opaqu
   assert.deepEqual(saved.parts, [{ type: 'reasoning', text: '有用的思考' }, { type: 'text', text: '回答' }]);
   assert.deepEqual(toThreadMessage(saved).content, saved.parts);
   assert.deepEqual(toThreadMessage(saved).metadata.custom, metadata);
+});
+
+test('live snapshots reuse validated search steps as the answer changes, then settle in stored conversations', () => {
+  const searchSteps = [{ id: 's1', kind: 'search', status: 'running', queries: ['今日行情'] }];
+  const live = { id: 'a1', role: 'assistant', parts: [], metadata: { searchRequested: true, searchSteps } };
+  const render = createTranscript();
+  const first = render([live])[0];
+  const second = render([{ ...live, metadata: { ...live.metadata }, parts: [{ type: 'text', text: '回答' }] }])[0];
+  assert.strictEqual(first.metadata.searchSteps, second.metadata.searchSteps);
+  assert.equal(first.metadata.searchSteps[0].status, 'running');
+  assert.equal(stored([live])[0].metadata.searchSteps[0].status, 'completed');
+  const interrupted = { ...live, metadata: { ...live.metadata, outcome: 'interrupted' } };
+  assert.equal(stored([interrupted])[0].metadata.searchSteps[0].status, 'failed');
+  const id = crypto.randomUUID();
+  const record = { id, revision: crypto.randomUUID(), updated: 1, title: '旧记录',
+    connection: { provider: 'custom', model: 'test' }, messages: [live] };
+  assert.equal(parseHistory(historyPrefix + id, record).messages[0].metadata.searchSteps[0].status, 'failed');
+  assert.deepEqual(stored([{ ...live, metadata: undefined, parts: [{ type: 'text', text: '旧回答' }] }])[0],
+    { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '旧回答' }] });
+});
+
+test('search history bounds steps, text and sources and rejects non-HTTP URLs', () => {
+  const queries = ['查找'.repeat(120), ...Array.from({ length: 20 }, (_, i) => '查询' + i)];
+  const sources = [{ url: 'javascript:alert(1)' }, { url: 'http:example.org' }, { url: '//example.org' },
+    ...Array.from({ length: 24 }, (_, i) => ({ url: 'https://example.org/' + i, title: '标题'.repeat(150) }))];
+  const activity = createSearchActivity();
+  for (let i = 0; i < 28; i++) activity.apply([
+    searchActivityUpdate('step-' + i, 'running', { type: 'search', queries, url: 'javascript:alert(1)' }, sources),
+  ]);
+  assert.equal(activity.steps.length, 24);
+  assert.equal(activity.steps[0].queries.length, 8);
+  assert.equal(activity.steps[0].queries[0].length, 120);
+  assert.equal(activity.steps[0].url, undefined);
+  assert.equal(activity.steps[0].sources.length, 12);
+  assert(activity.steps[0].sources.every(({ url, title }) => url.startsWith('https://') && title.length === 200));
+  const previous = activity.steps;
+  activity.apply([searchActivityUpdate('step-0', 'running', { type: 'search', queries }, sources)]);
+  assert.strictEqual(activity.steps, previous);
+  assert.equal(searchStepsSchema.parse([...previous, previous[0]]), undefined);
+  assert.equal(searchStepsSchema.parse([{ ...previous[0], url: 'javascript:alert(1)' }]), undefined);
 });

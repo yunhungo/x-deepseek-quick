@@ -28,6 +28,7 @@ import { WorkspacePopover } from '@/extension/workspace/WorkspacePopover/Workspa
 import type { ModelPricing } from '@/extension/workspace/pricing';
 import { createTranscript, outgoingParts, toThreadMessage, transcript } from '@/extension/workspace/chat-transcript';
 import { aggregateSessionUsage, completedReplyUsage } from '@/extension/workspace/session-usage';
+import { settleSearchSteps } from '@/extension/workspace/search-activity';
 import { createStreamSpeed } from '@/extension/workspace/stream-speed';
 import './Conversation.scss';
 
@@ -150,14 +151,17 @@ export default function Conversation({ id, entry, connection, preferred, profile
       const hasAnswer = last?.role === 'assistant' && last.parts.some((part) => part.type === 'text' && part.text.trim());
       const hasReasoning = last?.parts.some((part) => part.type === 'reasoning' && part.text.trim());
       const hasTools = last?.parts.some((part) => part.type === 'tool-readPage');
+      const steps = last?.metadata?.searchSteps;
+      const searchSteps = settleSearchSteps(steps, isAbort || isError || isDisconnect || outcome === 'filtered' ? 'failed' : 'completed');
       let failure = isError ? requestFailure.current : '';
       if (!hasAnswer && !hasTools && !outcome) failure = '服务没有返回正文，可以重试或更换模型。';
-      if (last?.role === 'assistant' && !hasAnswer && !hasReasoning && (outcome || failure)) {
+      if (last?.role === 'assistant' && !hasAnswer && !hasReasoning && !steps?.length && (outcome || failure)) {
         messages = messages.slice(0, -1);
         last = messages.at(-1);
       }
-      if (last && (outcome || failure)) {
+      if (last && (outcome || failure || searchSteps !== steps)) {
         const updated: WorkspaceMessage = { ...last, metadata: { ...last.metadata,
+          ...(searchSteps !== steps && { searchSteps }),
           failure: failure || undefined, outcome: isError && !hasAnswer ? undefined : outcome },
           parts: last.parts.filter((part) => !isToolUIPart(part) || part.state.startsWith('output-')) };
         messages = [...messages.slice(0, -1), updated];
@@ -169,17 +173,23 @@ export default function Conversation({ id, entry, connection, preferred, profile
     },
   });
   const running = chat.status === 'submitted' || chat.status === 'streaming';
+  // Background checkpoints can update stored history while navigation is locked.
+  const [navigation, setNavigation] = useState(() => ({ history, onNew, onSelect, onDelete }));
+  if (!running && (navigation.history !== history || navigation.onNew !== onNew ||
+    navigation.onSelect !== onSelect || navigation.onDelete !== onDelete)) {
+    setNavigation({ history, onNew, onSelect, onDelete });
+  }
   const latest = chat.messages.at(-1);
   const answering = latest?.role === 'assistant' && latest.parts.some((part) => part.type === 'text' && part.text.trim());
-  const receiving = latest?.role === 'assistant' && latest.parts.some((part) =>
-    (part.type === 'text' || part.type === 'reasoning') && part.text.trim());
+  const receiving = latest?.role === 'assistant' && (Boolean(latest.metadata?.searchSteps?.length) || latest.parts.some((part) =>
+    (part.type === 'text' || part.type === 'reasoning') && part.text.trim()));
   const messagesForActions = useRef(chat.messages);
   useLayoutEffect(() => { messagesForActions.current = chat.messages; }, [chat.messages]);
   // A hard close can pre-empt asynchronous storage. Checkpoint the visible response while it streams.
   useLayoutEffect(() => {
     activeSnapshot.current = () => {
       const last = chat.messages.at(-1);
-      if (!running || last?.role !== 'assistant' || !last.parts.some((part) => (part.type === 'text' || part.type === 'reasoning') && part.text.trim())) return;
+      if (!running || !receiving || last?.role !== 'assistant') return;
       void persist([...chat.messages.slice(0, -1), { ...last, metadata: { ...last.metadata, outcome: 'interrupted' } }]);
     };
   });
@@ -222,18 +232,18 @@ export default function Conversation({ id, entry, connection, preferred, profile
     attachments,
     threadList: {
       threadId: id,
-      threads: history.map(({ id, title }) => ({ id, title, status: 'regular' as const })),
+      threads: navigation.history.map(({ id, title }) => ({ id, title, status: 'regular' as const })),
       onSwitchToThread: (threadId: string) => {
         setHistoryOpen(false);
-        onSelect(threadId);
+        navigation.onSelect(threadId);
       },
       onSwitchToNewThread: () => {
         setHistoryOpen(false);
-        onNew();
+        navigation.onNew();
       },
-      onDelete,
+      onDelete: navigation.onDelete,
     },
-  }), [history, id, onDelete, onNew, onSelect]);
+  }), [id, navigation]);
   const runtime = useExternalStoreRuntime({
     messages: visible,
     convertMessage: toThreadMessage,
@@ -246,7 +256,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
     onCancel: chat.stop,
     adapters,
   });
-  const updatedTimes = useMemo(() => new Map(history.map((row) => [row.id, row.updated])), [history]);
+  const updatedTimes = useMemo(() => new Map(navigation.history.map((row) => [row.id, row.updated])), [navigation.history]);
   const sidebar = { updatedTimes, locked, error: historyError, onSettings: onOpenSettings };
 
   let lastQuestionIndex = chat.messages.length - 1;
@@ -270,8 +280,8 @@ export default function Conversation({ id, entry, connection, preferred, profile
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <HistorySwitcher current={id} history={history} toolbar={toolbarActions}
-        locked={locked || Boolean(saveError)} onSelect={onSelect} onNew={onNew} />
+      <HistorySwitcher current={id} history={navigation.history} toolbar={toolbarActions}
+        locked={locked || Boolean(saveError)} onSelect={navigation.onSelect} onNew={navigation.onNew} />
       <ConversationSidebar profile={profile} {...sidebar} />
       <Thread pricing={profile.pricing} onOpenSettings={onOpenSettings} toolbar={
         <header className='conversation-bar' data-tauri-drag-region>

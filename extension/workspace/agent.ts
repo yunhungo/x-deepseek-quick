@@ -14,6 +14,7 @@ import { supportsPageSelection, webSearchMode } from './provider-capabilities';
 import { createAgent } from './tool-loop-agent';
 import type { RequestOptions, WorkspaceMessage } from './tool-loop-agent';
 import { createStreamSpeed } from './stream-speed';
+import { createSearchActivity, SearchActivityBatch, searchActivityUpdate } from './search-activity';
 
 export { createAgent };
 export type { WorkspaceMessage };
@@ -31,7 +32,9 @@ function transportMessages(messages: WorkspaceMessage[], options: RequestOptions
       if (part.type === 'tool-web_search') return hostedSearch && start >= 0 && index > start;
       return true;
     });
-    return parts.length ? [{ ...message, parts }] : [];
+    if (!parts.length) return [];
+    const { searchSteps: _localSteps, ...metadata } = message.metadata ?? {};
+    return [{ ...message, metadata, parts }];
   });
 }
 
@@ -65,6 +68,14 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
         let sawStep = false;
         const reportedFields = new Set<UsageField>();
         const previous = messageOptions.messages.at(-1);
+        const activity = createSearchActivity(messageOptions.trigger !== 'regenerate-message' && previous?.role === 'assistant'
+          ? previous.metadata?.searchSteps : undefined);
+        let published = activity.steps;
+        function activityMetadata() {
+          if (activity.steps === published) return;
+          published = activity.steps;
+          return { searchRequested: true as const, searchSteps: published };
+        }
         return await new DirectChatTransport({
           agent: await createAgent({ ...options, webSearch }, connection.apiKey, () => {
             unavailable = true;
@@ -92,8 +103,22 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
               return { ...reset, createdAt: startedAt, model, provider, effort: options.effort };
             }
             if (part.type === 'text-delta' || part.type === 'reasoning-delta') speedRun?.delta(part.text);
-            if (part.type === 'abort' || part.type === 'error') finishSpeed();
+            if (part.type === 'text-delta' && part.text) activity.settle('completed');
+            if (part.type === 'abort' || part.type === 'error') {
+              finishSpeed();
+              activity.settle('failed');
+            }
+            if (part.type === 'raw' && part.rawValue instanceof SearchActivityBatch) activity.apply(part.rawValue.updates);
+            if (searchMode === 'tool' && 'toolName' in part && part.toolName === 'web_search') {
+              const update = part.type === 'tool-input-start' ? searchActivityUpdate(part.id, 'running', undefined)
+                : part.type === 'tool-call' ? searchActivityUpdate(part.toolCallId, 'running', part.input)
+                : part.type === 'tool-result' ? searchActivityUpdate(part.toolCallId, 'completed', part.output,
+                  Array.isArray(part.output) ? part.output : undefined)
+                : part.type === 'tool-error' ? searchActivityUpdate(part.toolCallId, 'failed', undefined) : undefined;
+              if (update) activity.apply([update]);
+            }
             if (part.type === 'finish-step') {
+              activity.settle(part.finishReason === 'error' || part.finishReason === 'content-filter' ? 'failed' : 'completed');
               sawStep = true;
               const step = requestUsage(part.usage, options.connection.provider);
               for (const field of usageFields) {
@@ -106,10 +131,12 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
               if (searchMode === 'deepseek' && search?.searchRequested === true) {
                 const count = tokenCount(search.searchCalls);
                 if (count !== undefined) searchCalls = tokenCount((searchCalls ?? 0) + count);
-                return { searchRequested: true as const, ...(searchCalls !== undefined && { searchCalls }) };
+                return { searchRequested: true as const, ...(searchCalls !== undefined && { searchCalls }), ...activityMetadata() };
               }
             }
             if (part.type === 'finish') {
+              activity.settle(signal?.aborted || part.finishReason === 'error' || part.finishReason === 'content-filter'
+                ? 'failed' : 'completed');
               const usage = requestUsage(part.totalUsage, options.connection.provider);
               if (sawStep) usage.totalTokens = completeTotals ? reportedTotal : undefined;
               const tokens: Partial<Record<UsageField, number>> = {};
@@ -117,11 +144,11 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
                 const value = usage[field];
                 if (value !== undefined && (!sawStep || reportedFields.has(field))) tokens[field] = value;
               }
-              return { ...tokens, ...finishSpeed(completeOutput ? tokens.outputTokens : undefined),
+              return { ...tokens, ...activityMetadata(), ...finishSpeed(completeOutput ? tokens.outputTokens : undefined),
                 durationMs: Math.max(0, Date.now() - startedAt) };
             }
             if (unavailable && part.type === 'start-step') return { searchUnavailable: true as const };
-            if (part.type === 'tool-call' && part.toolName === 'web_search') return { searchRequested: true as const };
+            return activityMetadata();
           },
           onError: (error) => requestError(error, options.connection),
         }).sendMessages({ ...messageOptions, messages: transportMessages(messageOptions.messages, options, webSearch) });

@@ -300,6 +300,135 @@ async function receiveSearchReply(transport) {
   return latest;
 }
 
+async function searchChunks(transport, messages = [{ id: 'query', role: 'user', parts: [{ type: 'text', text: '核对今天的数据' }] }], abortSignal) {
+  const stream = await transport.sendMessages({ trigger: 'submit-message', chatId: 'fixture', messages, abortSignal });
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  return chunks;
+}
+
+test('DeepSeek streams each search, page and find event before text, then reconciles only changed steps', async (t) => {
+  fixtureStorage(t, { id: flash.keyId, ...flash.connection, baseURL: flash.baseURL, secret: 'fixture-key' });
+  const url = 'https://example.org/market';
+  const result = { url, title: '行情', site_name: '交易所' };
+  const call = (id, action) => ({ id, type: 'deepseek_web_search', kind: 'deep_search', action });
+  const search = call('query-1', { type: 'search', queries: ['今日行情', '上证指数'] });
+  const page = call('open-1', { type: 'open_page', url });
+  const find = call('find-1', { type: 'find_in_page', url, pattern: '3639' });
+  const event = (type, call) => ({ choices: [{ index: 0, delta: null, server_tool_event: { step: 0, type, call } }] });
+  const complete = (call, extra) => ({ ...call, status: 'completed', ...extra });
+  const choice = (delta, finish_reason) => ({ choices: [{ index: 0, delta, finish_reason }] });
+  t.mock.method(globalThis, 'fetch', async () => responseStream([
+    event('call_started', search), event('call_completed', complete(search, { sources: [result, { url: 'javascript:alert(1)' }] })),
+    event('call_started', page), event('call_completed', complete(page, { page: result })),
+    event('call_started', find), choice({ content: '核对' }), choice({ content: '结果' }),
+    choice({ annotations: null, server_tool_calls: [{ index: 0, calls: [
+      complete(search, { sources: [result] }), complete(page, { page: result }), complete(find),
+      complete(call('gateway-final-only', { type: 'search', query: '补录' })),
+    ] }] }, 'stop'),
+  ]));
+  const chunks = await searchChunks(createTransport(() => flash));
+  const firstText = chunks.findIndex((chunk) => chunk.type === 'text-delta');
+  const lastText = chunks.findLastIndex((chunk) => chunk.type === 'text-delta');
+  const snapshots = chunks.flatMap((chunk, index) => chunk.messageMetadata?.searchSteps
+    ? [{ index, steps: chunk.messageMetadata.searchSteps }] : []);
+  assert.deepEqual(snapshots.map(({ steps }) => steps.map(({ kind, status }) => [kind, status])), [
+    [['search', 'running']], [['search', 'completed']],
+    [['search', 'completed'], ['open_page', 'running']], [['search', 'completed'], ['open_page', 'completed']],
+    [['search', 'completed'], ['open_page', 'completed'], ['find_in_page', 'running']],
+    [['search', 'completed'], ['open_page', 'completed'], ['find_in_page', 'completed']],
+    [['search', 'completed'], ['open_page', 'completed'], ['find_in_page', 'completed'], ['search', 'completed']],
+  ]);
+  assert(snapshots[4].index < firstText && snapshots[5].index > firstText && snapshots[5].index < lastText);
+  assert(snapshots[6].index > lastText);
+  assert.deepEqual(snapshots[1].steps[0].sources, [{ url, title: '行情', siteName: '交易所' }]);
+  assert.equal(snapshots[3].steps[1].title, '行情');
+  assert.equal(snapshots[4].steps[2].pattern, '3639');
+  assert.strictEqual(snapshots[6].steps[0], snapshots[5].steps[0]);
+  assert.equal(chunks.some((chunk) => chunk.type === 'tool-input-available'), false);
+});
+
+for (const provider of ['openai', 'anthropic']) {
+  test(provider + ' maps real hosted search tools, queries and result sources to message metadata', async (t) => {
+    const options = { ...openai, connection: { provider, model: provider === 'openai' ? 'gpt-6-sol' : 'claude-sonnet-4-5' },
+      usePageSelection: false, source: null, webSearch: true, effort: 'off' };
+    fixtureStorage(t, { id: options.keyId, ...options.connection, baseURL: options.baseURL, secret: 'fixture-key' });
+    const url = 'https://example.org/market';
+    const id = 'web-1';
+    t.mock.method(globalThis, 'fetch', async () => responseStream(provider === 'openai' ? [
+      ...outputEvents({ type: 'web_search_call', id, status: 'completed',
+        action: { type: 'search', query: '今日行情', sources: [{ url, type: 'url' }] } }, 0),
+      ...outputEvents({ type: 'message', id: 'msg_reply' }, 1),
+      { type: 'response.completed', response: {} },
+    ] : [
+      { type: 'message_start', message: { id: 'msg', type: 'message', model: 'claude', role: 'assistant',
+        content: [], usage: { input_tokens: 20, output_tokens: 0 }, stop_reason: null, stop_sequence: null } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'server_tool_use', id, name: 'web_search', input: {} } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"query":"今日行情"}' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: { type: 'web_search_tool_result', tool_use_id: id, content: [
+        { type: 'web_search_result', url, title: '行情', encrypted_content: 'opaque', page_age: null },
+      ] } },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 30 } },
+      { type: 'message_stop' },
+    ]));
+    const chunks = await searchChunks(createTransport(() => options));
+    assert(!chunks.some((chunk) => chunk.type === 'error'));
+    const steps = chunks.flatMap((chunk) => chunk.messageMetadata?.searchSteps ?? []);
+    assert(steps.some((step) => step.id === id && step.status === 'running'));
+    const final = steps.at(-1);
+    assert.equal(final.status, 'completed');
+    assert.equal(final.kind, 'search');
+    assert.deepEqual(final.queries, ['今日行情']);
+    assert.deepEqual(final.sources.map((source) => source.url), [url]);
+    if (provider === 'anthropic') assert.equal(final.sources[0].title, '行情');
+    assert(!JSON.stringify(final).includes('opaque'));
+  });
+}
+
+test('an aborted search converges to failed before persisting even without answer text', async (t) => {
+  fixtureStorage(t, { id: flash.keyId, ...flash.connection, baseURL: flash.baseURL, secret: 'fixture-key' });
+  const abort = new AbortController();
+  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    start(controller) {
+      abort.signal.addEventListener('abort', () => controller.close(), { once: true });
+      const chunk = { choices: [{ index: 0, delta: null, server_tool_event: { step: 0, type: 'call_started',
+        call: { id: 'abort-search', type: 'deepseek_web_search', action: { type: 'search', query: '停止测试' } },
+      } }] };
+      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
+    },
+  }), { headers: { 'Content-Type': 'text/event-stream' } }));
+  const messages = [{ id: 'q', role: 'user', parts: [{ type: 'text', text: '提问' }] }];
+  const stream = await createTransport(() => flash).sendMessages({ trigger: 'submit-message', chatId: 'fixture', messages, abortSignal: abort.signal });
+  let reply;
+  for await (const update of readUIMessageStream({ stream })) {
+    reply = update;
+    if (update.metadata.searchSteps?.[0]?.status === 'running') abort.abort();
+  }
+  assert.equal(reply.metadata.searchSteps[0].status, 'failed');
+  const { transcript } = await server.ssrLoadModule('/extension/workspace/chat-transcript.ts');
+  const [saved] = transcript([reply]);
+  assert.equal(saved.parts.length, 0);
+  assert.equal(saved.metadata.searchSteps[0].status, 'failed');
+});
+
+test('stored search activity does not enter a subsequent model request', async (t) => {
+  fixtureStorage(t, { id: flash.keyId, ...flash.connection, baseURL: flash.baseURL, secret: 'fixture-key' });
+  let request;
+  t.mock.method(globalThis, 'fetch', async (_input, init) => {
+    request = init.body;
+    return responseStream([plainReply]);
+  });
+  const reply = { id: 'old-assistant', role: 'assistant', parts: [{ type: 'text', text: '保留的回答' }], metadata: {
+    searchSteps: [{ id: 'old-search', kind: 'search', status: 'completed', queries: ['仅限本地的搜索词'] }],
+  } };
+  const user = { id: 'question', role: 'user', parts: [{ type: 'text', text: '继续' }] };
+  await searchChunks(createTransport(() => flash), [{ ...user, id: 'old-user' }, reply, user]);
+  assert(request.includes('保留的回答'));
+  assert(!request.includes('仅限本地的搜索词') && !request.includes('searchSteps'));
+});
+
 test('DeepSeek server search events do not interfere with a real readPage approval', async (t) => {
   const reads = fixtureStorage(t, { id: flash.keyId, ...flash.connection, baseURL: flash.baseURL, secret: 'fixture-key' });
   const search = { index: 0, id: 'srvtoolu_s_00_example', type: 'deepseek_web_search',

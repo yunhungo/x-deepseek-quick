@@ -9,10 +9,13 @@ import { ChatAttachment } from '@/extension/workspace/ChatAttachment/ChatAttachm
 import { ChatTime } from '@/extension/workspace/ChatTime/ChatTime';
 import { MarkdownContent } from '@/extension/workspace/MarkdownContent/MarkdownContent';
 import { MessageReasoning } from '@/extension/workspace/MessageReasoning/MessageReasoning';
+import { MessageSearchActivity } from '@/extension/workspace/MessageSearchActivity/MessageSearchActivity';
 import { MessageUsagePopover } from '@/extension/workspace/MessageUsagePopover/MessageUsagePopover';
 import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
 import type { MessageMetadata } from '@/extension/workspace/conversation-history';
 import type { ModelPricing } from '@/extension/workspace/pricing';
+import { validatedSearchSteps } from '@/extension/workspace/search-activity';
+import { MessageCitations } from './MessageCitations';
 import './ConversationMessage.scss';
 
 const outcomes: Record<string, string> = { stopped: '已停止', interrupted: '回答中断', length: '已达输出上限', filtered: '回答被服务商过滤' };
@@ -30,7 +33,9 @@ export const ConversationMessage = memo(function ConversationMessage({ role, pri
   const contextStart = useAuiState((s) => s.message.metadata.custom.contextStart === true);
   const outcome = useAuiState((s) => s.message.metadata.custom.outcome);
   const noSearchSources = useAuiState((s) => s.message.metadata.custom.searchRequested === true &&
-    !s.message.content.some((part) => part.type === 'source'));
+    !s.message.content.some((part) => part.type === 'source') &&
+    !validatedSearchSteps(s.message.metadata.custom.searchSteps)?.some((step) =>
+      Boolean(step.sources?.length || (step.status === 'completed' && step.url))));
   const running = useAuiState((s) => s.message.status?.type === 'running' || (s.message.isLast && s.thread.isRunning));
   // The transcript adapter already validates custom metadata. Read full usage only when the reply finishes.
   const info = useAuiState((s) => role === 'assistant' && s.message.status?.type !== 'running'
@@ -41,13 +46,10 @@ export const ConversationMessage = memo(function ConversationMessage({ role, pri
   return <MessagePrimitive.Root className='conversation-message' role='group' aria-label={user ? '你' : '助手'}
     data-role={role} data-settled={!running || undefined}>
     {user && <div className='chat-files message-files'><MessagePrimitive.Attachments>{() => <ChatAttachment />}</MessagePrimitive.Attachments></div>}
-    <div className='message-body'><MessagePrimitive.Parts>
+    <div className='message-body'>
+      {!user && <MessageSearchActivity />}
+      <MessagePrimitive.Parts>
       {({ part }) => {
-        if (part.type === 'source' && part.sourceType === 'url' && /^https?:\/\//i.test(part.url)) {
-          return <a className='message-citation' href={part.url} target='_blank' rel='noopener noreferrer'>
-            {part.title?.trim() || new URL(part.url).hostname}
-          </a>;
-        }
         if (part.type === 'reasoning' && !user) {
           return <MessageReasoning text={part.text} streaming={part.status.type === 'running'} />;
         }
@@ -56,6 +58,7 @@ export const ConversationMessage = memo(function ConversationMessage({ role, pri
         return <MarkdownContent text={part.text} streaming={part.status.type === 'running'} />;
       }}
     </MessagePrimitive.Parts></div>
+    {!user && <MessageCitations />}
     <footer className='message-meta'>
       {typeof createdAt === 'number' && <ChatTime value={createdAt} />}
       {searchUnavailable && <span>当前接口不支持搜索，本条为普通回复</span>}

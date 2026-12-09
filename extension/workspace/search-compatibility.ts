@@ -7,6 +7,8 @@ import { APICallError } from 'ai';
 import type { LanguageModelMiddleware } from 'ai';
 import { z } from 'zod';
 import { tokenCount } from './request-usage';
+import { SearchActivityBatch, searchActivityUpdate, searchURLSchema } from './search-activity';
+import type { SearchActivityStep, SearchActivityUpdate } from './search-activity';
 
 export const deepSeekWebTools = ['deepseek_web_search', 'deepseek_read_url'] as const;
 const searchField = /\b(?:deepseek_(?:web_search|read_url)|web[_ -]?search(?:[_ -]options|_\d+)?)\b|联网搜索/i;
@@ -46,11 +48,16 @@ export function rejectsSearch(error: unknown) {
   return searchField.test(reason) && unsupported.test(reason);
 }
 
-const webLink = z.object({ url: z.url({ protocol: /^https?$/ }), title: z.string().nullish() });
+const webLink = z.object({ url: searchURLSchema, title: z.string().nullish() });
 const citation = z.object({ type: z.literal('url_citation'), url_citation: webLink });
-const searchStep = z.object({ calls: z.array(z.unknown()) });
+const searchStep = z.object({ index: z.number().int().optional().catch(undefined), calls: z.array(z.unknown()) });
 const searchCall = z.object({
   type: z.enum(deepSeekWebTools),
+  id: z.string().optional().catch(undefined),
+  index: z.number().int().optional().catch(undefined),
+  kind: z.string().optional().catch(undefined),
+  status: z.string().optional().catch(undefined),
+  action: z.unknown().optional(),
   sources: z.array(z.unknown()).nullish().catch(undefined),
   page: z.unknown().optional(),
 });
@@ -62,6 +69,7 @@ const chatChunk = z.object({
     }).nullish().catch(undefined),
     server_tool_event: z.object({
       type: z.enum(['call_started', 'call_completed']),
+      step: z.number().int().optional().catch(undefined),
       call: searchCall,
     }).nullish().catch(undefined),
   })).optional().catch(undefined),
@@ -81,6 +89,14 @@ function addResultTitles(titles: Map<string, string>, { sources, page }: z.infer
     const title = link?.title?.trim();
     if (link && title && title !== link.url) titles.set(link.url, title);
   }
+}
+
+function deepSeekStep(call: z.infer<typeof searchCall>, stepIndex: number | undefined, phase: SearchActivityStep['status']) {
+  const id = call.id ?? (stepIndex !== undefined && call.index !== undefined ? `deepseek:${stepIndex}:${call.index}` : undefined);
+  const status = call.status === 'failed' || call.status === 'incomplete' ? 'failed'
+    : call.status === 'completed' ? 'completed' : phase;
+  const kind = call.type === 'deepseek_read_url' || call.kind === 'read_link' ? 'read_link' : undefined;
+  return searchActivityUpdate(id, status, call.action, call.sources, call.page, kind);
 }
 
 // DeepSeek's choice.server_tool_event and delta.server_tool_calls are server-side
@@ -107,7 +123,19 @@ export const chatCitations: LanguageModelMiddleware = {
           return;
         }
         if (part.type !== 'raw') { controller.enqueue(part); return; }
-        const chunk = chatChunk.safeParse(part.rawValue).data;
+        // Skip Zod parsing for plain text/reasoning token chunks on the high-frequency stream path.
+        const raw = part.rawValue;
+        if (!raw || typeof raw !== 'object') return;
+        const rawChunk = raw as { choices?: unknown; usage?: unknown };
+        const firstChoice = Array.isArray(rawChunk.choices) && rawChunk.choices[0] && typeof rawChunk.choices[0] === 'object'
+          ? rawChunk.choices[0] as { delta?: unknown; server_tool_event?: unknown } : undefined;
+        const rawDelta = firstChoice?.delta && typeof firstChoice.delta === 'object'
+          ? firstChoice.delta as { annotations?: unknown; server_tool_calls?: unknown } : undefined;
+        const hasServerUsage = Boolean(rawChunk.usage && typeof rawChunk.usage === 'object' &&
+          (rawChunk.usage as { server_tool_use?: unknown }).server_tool_use != null);
+        if (!hasServerUsage && firstChoice?.server_tool_event == null &&
+          rawDelta?.annotations == null && rawDelta?.server_tool_calls == null) return;
+        const chunk = chatChunk.safeParse(raw).data;
         const usage = chunk?.usage?.server_tool_use;
         if (usage) {
           const total = (tokenCount(usage.tool_search) ?? 0) + (tokenCount(usage.tool_fetch) ?? 0) +
@@ -119,19 +147,27 @@ export const chatCitations: LanguageModelMiddleware = {
           }
         }
         const choice = chunk?.choices?.[0];
-        if (choice?.server_tool_event) {
+        const updates: SearchActivityUpdate[] = [];
+        const event = choice?.server_tool_event;
+        if (event) {
           searchRequested = true;
-          addResultTitles(titles, choice.server_tool_event.call);
+          addResultTitles(titles, event.call);
+          const update = deepSeekStep(event.call, event.step, event.type === 'call_started' ? 'running' : 'completed');
+          if (update) updates.push(update);
         }
         const delta = choice?.delta;
         for (const entry of delta?.server_tool_calls ?? []) {
-          for (const value of searchStep.safeParse(entry).data?.calls ?? []) {
+          const step = searchStep.safeParse(entry).data;
+          for (const value of step?.calls ?? []) {
             const call = searchCall.safeParse(value).data;
             if (!call) continue;
             searchRequested = true;
             addResultTitles(titles, call);
+            const update = deepSeekStep(call, step?.index, 'completed');
+            if (update) updates.push(update);
           }
         }
+        if (updates.length) controller.enqueue({ type: 'raw', rawValue: new SearchActivityBatch(updates) });
         if (!delta?.annotations?.length) return;
         for (const item of delta.annotations) {
           const link = citation.safeParse(item).data?.url_citation;

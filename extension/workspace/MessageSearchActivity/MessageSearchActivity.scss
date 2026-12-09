@@ -1,0 +1,118 @@
+/*
+ * @created 2026-12-08
+ * @description 用细引导线排布搜索步骤、来源及原生折叠动画
+ * @author yunhungo
+ */
+.message-search-activity {
+  min-inline-size: 0;
+  margin-block-end: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+
+  summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-inline-size: 100%;
+    min-block-size: 28px;
+    padding: 3px 7px;
+    border: 0;
+    border-radius: 9px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: color 140ms ease, background-color 140ms ease;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary:is(:hover, :focus-visible) { background: var(--hover); color: var(--ink); }
+  summary > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .workspace-icon { inline-size: 14px; block-size: 14px; }
+  summary .workspace-icon:last-child { margin-inline-start: 2px; transition: transform 140ms ease; }
+  &[open] summary .workspace-icon:last-child { transform: rotate(180deg); }
+  &[data-live] summary > .workspace-icon:first-child {
+    color: var(--accent-text);
+    animation: search-activity-pulse 1.6s ease-in-out infinite alternate;
+  }
+  &:has(+ .message-reasoning) { margin-block-end: 2px; }
+}
+
+.search-activity-body {
+  margin-block: 3px 9px;
+  margin-inline-start: 7px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--line-strong);
+  color: var(--ink-secondary);
+  user-select: text;
+}
+.search-activity-steps, .search-activity-sources ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.search-activity-steps > li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 7px;
+  min-inline-size: 0;
+  padding-block: 2px;
+  line-height: 1.55;
+
+  > .workspace-icon { margin-block-start: 3px; color: var(--muted); }
+  &[data-status='running'] > .workspace-icon { color: var(--accent-text); }
+}
+.search-step-content { min-inline-size: 0; }
+.search-step-queries { display: flex; flex-wrap: wrap; gap: 4px; }
+.search-step-queries > span {
+  min-inline-size: 0;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--surface-subtle);
+  overflow-wrap: anywhere;
+}
+.search-step-pattern, .search-step-count { color: var(--muted); font-size: 11px; }
+.search-step-count { padding-block-start: 2px; white-space: nowrap; }
+.search-activity-steps [data-status='failed'] .search-step-count { color: var(--error); }
+.search-activity-body :is(.search-step-page, .search-activity-sources a) {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-inline-size: 0;
+  color: var(--ink-secondary);
+  text-decoration: none;
+
+  > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  > span:first-child { max-inline-size: 48%; font-weight: 600; }
+  > span:only-child { max-inline-size: 100%; }
+  > span + span { color: var(--muted); }
+  &:is(:hover, :focus-visible) { color: var(--accent-text); }
+}
+.search-activity-sources {
+  margin-block-start: 8px;
+  padding-block: 6px 2px;
+  border-block-start: 1px solid var(--line);
+
+  > p { margin-block-end: 4px; color: var(--muted); font-size: 11px; }
+  ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); gap: 4px 12px; }
+  li { min-inline-size: 0; }
+}
+@keyframes search-activity-pulse {
+  from { opacity: .48; transform: scale(.96); }
+  to { opacity: 1; transform: scale(1.04); }
+}
+@supports (interpolate-size: allow-keywords) {
+  .message-search-activity::details-content {
+    block-size: 0;
+    overflow: clip;
+    interpolate-size: allow-keywords;
+    transition: block-size 160ms ease, content-visibility 160ms allow-discrete;
+  }
+  .message-search-activity[open]::details-content { block-size: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .message-search-activity summary, .message-search-activity summary .workspace-icon,
+  .message-search-activity::details-content { animation: none; transition: none; }
+}
