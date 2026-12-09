@@ -57,6 +57,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "license": "MIT",
+    "licenseFile": "../LICENSE",
     "category": "Productivity",
     "shortDescription": "Frosted launcher for DeepSeek chat",
     "longDescription": "A native window around the official DeepSeek web chat. macOS uses vibrancy; Linux uses a transparent window plus compositor blur.",
@@ -70,8 +72,9 @@
     "macOS": {
       "minimumSystemVersion": "10.15"
     },
-    "resources": [
-      "scripts/glass.js"
-    ]
+    "resources": {
+      "scripts/glass.js": "scripts/glass.js",
+      "../LICENSE": "LICENSE"
+    }
   }
 }
