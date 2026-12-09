@@ -114,3 +114,14 @@ test('stored credentials follow compatible requests only at the same API base', 
   assert.equal(sameKeyEndpoint({ provider: 'custom' }, 'custom', ''), false);
   assert.ok(sameKeyEndpoint({ provider: 'deepseek' }, 'deepseek', ''));
 });
+
+test('an xRouter virtual key survives an explicit Messages protocol switch at the same base', () => {
+  const baseURL = 'https://example.com/router/v1';
+  const secret = 'xr_' + 'a'.repeat(43);
+  assert.ok(sameKeyEndpoint({ provider: 'custom', baseURL, secret }, 'anthropic', baseURL + '/'));
+  assert.ok(sameKeyEndpoint({ provider: 'anthropic', baseURL, hasXRouterKey: true }, 'custom', baseURL));
+  assert.equal(sameKeyEndpoint({ provider: 'custom', baseURL, secret: 'another-key' }, 'anthropic', baseURL), false);
+  assert.equal(sameKeyEndpoint({ provider: 'custom', baseURL, secret }, 'anthropic', 'https://example.com/v1'), false);
+  assert.equal(sameKeyEndpoint({ provider: 'custom', baseURL, secret }, 'anthropic', 'https://other.example.com/router/v1'), false);
+  assert.equal(sameKeyEndpoint({ provider: 'custom', baseURL, secret }, 'google', baseURL), false);
+});

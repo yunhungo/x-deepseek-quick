@@ -20,6 +20,7 @@ export { apiProviders, isProvider };
 const storeName = 'chats';
 const revisionKey = 'workspaceChatRevision';
 const validSecret = /^[\x21-\x7e]{1,512}$/;
+const xrouterVirtualKey = /^xr_[A-Za-z0-9_-]{43}$/;
 /** @type {Promise<IDBDatabase> | undefined} */
 let database;
 
@@ -46,11 +47,15 @@ export function resolveApiBaseURL(provider, value) {
   }
 }
 
-/** @param {{provider: ProviderId, baseURL?: string} | undefined} saved @param {ProviderId} provider @param {string} address */
+/** @param {{provider: ProviderId, baseURL?: string, secret?: string, hasXRouterKey?: boolean} | undefined} saved
+ * @param {ProviderId} provider @param {string} address */
 export function sameKeyEndpoint(saved, provider, address) {
   const target = resolveApiBaseURL(provider, address);
-  return Boolean(target && saved && sharesApiKey(saved.provider, provider) &&
-    resolveApiBaseURL(saved.provider, saved.baseURL) === target);
+  if (!target || !saved || resolveApiBaseURL(saved.provider, saved.baseURL) !== target) return false;
+  if (sharesApiKey(saved.provider, provider)) return true;
+  const changesGatewayProtocol = (saved.provider === 'custom' && provider === 'anthropic') ||
+    (saved.provider === 'anthropic' && provider === 'custom');
+  return changesGatewayProtocol && (saved.hasXRouterKey === true || xrouterVirtualKey.test(saved.secret ?? ''));
 }
 
 /** @param {ProviderId} provider @param {string} [value] */
@@ -161,6 +166,7 @@ function publicProfile(record) {
   const model = record.model || (secret && apiProviders[provider].legacyModel) || '';
   const title = catalog.find((item) => item.id === model)?.label || model || apiProviders[provider].label;
   return { id, provider, iconSrc, model, catalog, discoveredModels, manualModels, pricing, name: title, hasKey: Boolean(secret),
+    hasXRouterKey: xrouterVirtualKey.test(secret),
     baseURL: resolveApiBaseURL(provider, record.baseURL) };
 }
 

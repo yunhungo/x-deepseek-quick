@@ -345,9 +345,22 @@ export function mountWorkspaceSettings(root, refresh) {
   };
   function changeProvider(value) {
     const previous = provider;
+    const keepGatewaySettings = profile?.hasXRouterKey &&
+      sameKeyEndpoint(profile, value, baseURL.value) && !sharesApiKey(previous, value);
+    const selected = selectedModel();
     provider = value;
     cancelFetch();
     if (sharesApiKey(previous, value) && baseURL.value.trim()) {
+      updateProvider();
+      error.textContent = '';
+      return;
+    }
+    if (keepGatewaySettings) {
+      catalog = [];
+      model.value = selected;
+      secret.value = '';
+      renderModels(selected);
+      setManual(!modelChoices.length);
       updateProvider();
       error.textContent = '';
       return;
