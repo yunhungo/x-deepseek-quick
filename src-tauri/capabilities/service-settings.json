@@ -16,9 +16,6 @@
     "allow-set-open-shortcut",
     "allow-set-pin-shortcut",
     "allow-open-provider",
-    "allow-get-window-layouts",
-    "allow-save-window-layouts",
-    "allow-capture-current-window-layout",
     {
       "identifier": "http:default",
       "allow": [

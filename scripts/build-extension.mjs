@@ -61,9 +61,11 @@ await writeFile(new URL('settings.css', output),
   }).css);
 const settings = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const chatSettings = await readFile(new URL('chat-settings.html', extensionRoot), 'utf8');
+const layoutSettings = '<section id="layout-settings" class="settings-section" aria-labelledby="layout-settings-title" tabindex="-1" hidden></section>';
 await writeFile(new URL('settings.html', output), settings
   .replace('/shared/provider-ui.scss', 'settings.css')
   .replace('/src/main.ts', 'settings.js')
+  .replace('<section class="settings-section" aria-labelledby="shortcut-title">', `${layoutSettings}\n      $&`)
   .replace('</body>', `${chatSettings}\n  </body>`));
 // chrome.scripting.executeScript requires a classic script, so bundle its ESM imports.
 const [sourceBundle] = await build({

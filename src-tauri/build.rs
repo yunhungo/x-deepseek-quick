@@ -21,14 +21,6 @@ fn main() {
         "take_chat_to_edit",
         "highlight_provider",
         "close_service_picker",
-        "get_window_layouts",
-        "save_window_layouts",
-        "apply_window_layout",
-        "restore_window_layout",
-        "capture_current_window_layout",
-        "toggle_layout_popover",
-        "close_layout_popover",
-        "open_layout_settings",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("failed to build Tauri assets");

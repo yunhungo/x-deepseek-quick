@@ -13,7 +13,6 @@ mod open_shortcut;
 mod providers;
 mod service_menu;
 mod window_controls;
-mod window_layout;
 
 #[cfg(target_os = "linux")]
 mod linux_glass;
@@ -80,11 +79,7 @@ pub fn run() {
             }))
             .plugin(
                 tauri_plugin_window_state::Builder::default()
-                    .with_denylist(&[
-                        service_menu::PICKER,
-                        window_controls::LABEL,
-                        window_layout::POPOVER,
-                    ])
+                    .with_denylist(&[service_menu::PICKER, window_controls::LABEL])
                     .with_state_flags(
                         StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED,
                     )
@@ -112,14 +107,6 @@ pub fn run() {
             service_menu::current_service,
             service_menu::highlight_provider,
             service_menu::close_service_picker,
-            window_layout::get_window_layouts,
-            window_layout::save_window_layouts,
-            window_layout::apply_window_layout,
-            window_layout::restore_window_layout,
-            window_layout::capture_current_window_layout,
-            window_layout::toggle_layout_popover,
-            window_layout::close_layout_popover,
-            window_layout::open_layout_settings,
         ])
         .on_menu_event(service_menu::on_menu)
         .setup(|app| {
@@ -129,7 +116,6 @@ pub fn run() {
             let settings = Settings::load(app.handle());
             let home = Url::parse(&settings.chat_url)?;
             app.manage(providers::Sessions::load(app.handle(), home)?);
-            app.manage(window_layout::WindowLayouts::load(app.handle())?);
             service_menu::install(app.handle())?;
             open_main(app.handle(), &settings)?;
             open_shortcut::install(app.handle());
@@ -261,9 +247,9 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
 
     #[cfg(target_os = "macos")]
     {
-        configure_macos_window(&window, 20.0)?;
+        configure_macos_window(&window)?;
         if settings.glass_applies() {
-            macos_glass::apply(&window, 20.0)?;
+            macos_glass::apply(&window)?;
         }
         hide_instead_of_close(&window);
     }
@@ -283,7 +269,6 @@ fn open_main(app: &AppHandle, settings: &Settings) -> Result<(), Box<dyn std::er
     if let Err(error) = window_controls::install(app, &window) {
         eprintln!("DSQuick: 无法显示贴边菜单 ({error})");
     }
-    window_layout::watch_main(&window);
     Ok(())
 }
 
@@ -318,7 +303,6 @@ fn webkit_user_agent_suffix() -> String {
 #[cfg(target_os = "macos")]
 pub(crate) fn configure_macos_window(
     window: &WebviewWindow,
-    radius: f64,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use objc2::{msg_send, runtime::AnyObject};
     // SAFETY: setup runs on the AppKit main thread and Tauri owns this NSWindow.
@@ -327,7 +311,7 @@ pub(crate) fn configure_macos_window(
         let content: *mut AnyObject = msg_send![native, contentView];
         let _: () = msg_send![content, setWantsLayer: true];
         let layer: *mut AnyObject = msg_send![content, layer];
-        let _: () = msg_send![layer, setCornerRadius: radius];
+        let _: () = msg_send![layer, setCornerRadius: 20.0_f64];
         let _: () = msg_send![layer, setMasksToBounds: true];
         for button in 0_usize..3 {
             let control: *mut AnyObject = msg_send![native, standardWindowButton: button];
@@ -361,9 +345,7 @@ fn hide_instead_of_close(window: &WebviewWindow) {
 }
 
 fn hide_main(main: &WebviewWindow) -> tauri::Result<()> {
-    window_layout::cancel_drag_snap(main);
     main.hide()?;
-    window_layout::hide_popover(main.app_handle());
     #[cfg(not(target_os = "macos"))]
     window_controls::sync_visibility(main);
     Ok(())

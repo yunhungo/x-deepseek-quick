@@ -12,7 +12,6 @@
       ]
     },
     "core:window:allow-start-dragging",
-    "allow-restore-window-layout",
     "allow-edit-active-chat",
     "allow-history-modifiers-held"
   ]

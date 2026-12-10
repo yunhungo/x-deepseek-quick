@@ -10,11 +10,10 @@ import './window-controls.scss';
 const handle = document.querySelector<HTMLButtonElement>('#handle');
 const controls = document.querySelector<HTMLElement>('#controls');
 const settings = document.querySelector<HTMLButtonElement>('#settings');
-const layout = document.querySelector<HTMLButtonElement>('#layout');
 const pin = document.querySelector<HTMLButtonElement>('#pin');
 const status = document.querySelector('output');
 
-if (handle && controls && settings && layout && pin && status) {
+if (handle && controls && settings && pin && status) {
   let expanded = false;
   let requested = false;
   let syncing = false;
@@ -78,18 +77,6 @@ if (handle && controls && settings && layout && pin && status) {
 
   settings.onclick = () => {
     void invoke('open_window_settings').catch(() => { status.textContent = '无法打开设置'; });
-  };
-  layout.onclick = async () => {
-    clearTimeout(closeTimer);
-    layout.disabled = true;
-    try {
-      await invoke('toggle_layout_popover');
-      await expand(false);
-    } catch {
-      status.textContent = '无法打开窗口布局';
-    } finally {
-      layout.disabled = false;
-    }
   };
   pin.onclick = async () => {
     pin.disabled = true;

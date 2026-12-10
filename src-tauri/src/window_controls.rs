@@ -16,11 +16,7 @@ mod macos_rail;
 
 pub const LABEL: &str = "window-controls";
 const HANDLE_SIZE: LogicalSize<f64> = LogicalSize::new(10.0, 48.0);
-const MENU_SIZE: LogicalSize<f64> = LogicalSize::new(38.0, 112.0);
-#[cfg(target_os = "macos")]
-pub const LAYOUT_CLEARANCE: f64 = macos_rail::MENU_WIDTH_WITH_INSET + 6.0;
-#[cfg(not(target_os = "macos"))]
-pub const LAYOUT_CLEARANCE: f64 = MENU_SIZE.width + 6.0;
+const MENU_SIZE: LogicalSize<f64> = LogicalSize::new(38.0, 78.0);
 
 #[cfg(target_os = "macos")]
 pub fn install(app: &AppHandle, main: &WebviewWindow) -> tauri::Result<()> {

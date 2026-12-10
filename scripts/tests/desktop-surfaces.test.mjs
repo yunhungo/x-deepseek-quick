@@ -21,14 +21,11 @@ function desktopPage(host, port = '') {
     __DEEPSEEK_GLASS__: { enabled: false },
     __TAURI_INTERNALS__: {
       invoke(command, args) {
-        calls.push([command, args?.label]);
+        calls.push([command, args.label]);
         return Promise.resolve();
       },
     },
-    addEventListener(name, callback, options) {
-      if (name === 'dblclick') assert.equal(options.capture, true);
-      listeners[name] = callback;
-    },
+    addEventListener(name, callback) { listeners[name] = callback; },
     getSelection: () => ({ type: selection }),
   };
   window.top = window;
@@ -40,66 +37,34 @@ function desktopPage(host, port = '') {
   return {
     calls,
     select() { selection = 'Range'; },
-    click({ y = 10, control = false, dialog = false, trusted = true, button = 0, type = 'mousedown',
-      defaultPrevented = false } = {}) {
+    click({ y = 10, control = false, dialog = false, trusted = true, button = 0 } = {}) {
       let prevented = false;
-      listeners[type]?.({
-        isTrusted: trusted, button, clientX: 0, clientY: y, defaultPrevented,
+      listeners.mousedown?.({
+        isTrusted: trusted, button, clientY: y,
         target: { closest: (selector) => control || (dialog && selector.includes('[role="dialog"]')) },
         preventDefault() { prevented = true; },
       });
       return prevented;
     },
-    move(x, y = 10, buttons = 1) {
-      listeners.mousemove?.({ isTrusted: true, clientX: x, clientY: y, buttons });
-    },
-    release() { listeners.mouseup?.(); },
   };
 }
 
 test('the ChatGPT title area drags without intercepting interactive or synthetic input', () => {
   const page = desktopPage('chatgpt.com');
   assert.equal(page.click(), true);
-  page.move(2);
-  assert.deepEqual(page.calls, []);
-  page.move(6);
   assert.deepEqual(page.calls, [['plugin:window|start_dragging', 'main']]);
   assert.equal(page.click({ control: true }), false);
   assert.equal(page.click({ y: 29 }), false);
   assert.equal(page.click({ trusted: false }), false);
   assert.equal(page.click({ button: 2 }), false);
-  page.move(6);
   page.select();
   assert.equal(page.click(), false);
   assert.equal(page.calls.length, 1);
 });
 
-test('double-click restores from the top drag area and ignores interactive or synthetic events', () => {
-  const page = desktopPage('gemini.google.com');
-  const click = (options) => page.click({ ...options, type: 'dblclick' });
-  for (let press = 0; press < 2; press++) {
-    assert.equal(page.click(), true);
-    page.release();
-  }
-  page.move(10);
-  assert.equal(click(), true);
-  for (const options of [{ y: -1 }, { y: 28 }, { control: true }, { dialog: true },
-    { trusted: false }, { button: 2 }, { defaultPrevented: true }]) {
-    assert.equal(click(options), false);
-  }
-  page.select();
-  assert.equal(click(), false);
-  assert.deepEqual(page.calls, [['restore_window_layout', undefined]]);
-  assert.equal(desktopPage('accounts.google.com').click({ type: 'dblclick' }), false);
-  assert.ok(desktop.permissions.includes('allow-restore-window-layout'));
-});
-
 test('all catalog providers support dragging, and external origins do not', () => {
   for (const host of providers.flatMap(({ hosts }) => hosts)) {
-    const page = desktopPage(host);
-    assert.equal(page.click(), true, host);
-    page.move(6);
-    assert.deepEqual(page.calls, [['plugin:window|start_dragging', 'main']], host);
+    assert.equal(desktopPage(host).click(), true, host);
     assert.ok(desktop.remote.urls.includes(`https://${host}/*`), host);
   }
   assert.equal(desktopPage('accounts.google.com').click(), false);
@@ -109,7 +74,6 @@ test('all catalog providers support dragging, and external origins do not', () =
 test('Gemini drags from the title area without grabbing controls or dialogs', () => {
   const page = desktopPage('gemini.google.com');
   assert.equal(page.click({ y: 26 }), true);
-  page.move(6, 26);
   assert.equal(page.click({ y: 28 }), false);
   assert.equal(page.click({ control: true }), false);
   assert.equal(page.click({ dialog: true }), false);

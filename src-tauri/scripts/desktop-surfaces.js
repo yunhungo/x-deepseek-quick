@@ -25,37 +25,15 @@
   const protectedSurface = 'form, dialog, [popover], [role="dialog"], [role="menu"], [aria-modal="true"], [data-message-author-role], [contenteditable]';
   const dragExclusions = gemini ? `${control}, ${protectedSurface}` : control;
   const dragHeight = google ? 16 : 28;
-  const capture = { capture: true };
-  const inTitleArea = (event) => event.isTrusted && !event.defaultPrevented && event.button === 0 &&
-    event.clientY >= 0 && event.clientY < dragHeight &&
-    !event.target.closest?.(dragExclusions) && window.getSelection()?.type !== 'Range';
-  let press;
   window.addEventListener('mousedown', (event) => {
-    press = undefined;
-    if (!inTitleArea(event) || !window.__TAURI_INTERNALS__?.invoke) return;
-    event.preventDefault();
-    press = { x: event.clientX, y: event.clientY };
-  }, capture);
-  // Starting native drag on press can consume the mouseup before the webview sees a double-click.
-  window.addEventListener('mousemove', (event) => {
-    if (!event.isTrusted || !press) return;
-    if (!(event.buttons & 1)) {
-      press = undefined;
-      return;
-    }
-    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < 4) return;
-    press = undefined;
-    void window.__TAURI_INTERNALS__?.invoke('plugin:window|start_dragging', { label: 'main' }).catch(() => {});
-  }, capture);
-  window.addEventListener('mouseup', () => { press = undefined; }, capture);
-  window.addEventListener('blur', () => { press = undefined; }, capture);
-  window.addEventListener('dblclick', (event) => {
-    if (!inTitleArea(event)) return;
+    if (!event.isTrusted || event.defaultPrevented || event.button !== 0 ||
+        event.clientY < 0 || event.clientY >= dragHeight ||
+        event.target.closest?.(dragExclusions) || window.getSelection()?.type === 'Range') return;
     const invoke = window.__TAURI_INTERNALS__?.invoke;
     if (!invoke) return;
     event.preventDefault();
-    void invoke('restore_window_layout').catch(() => {});
-  }, capture);
+    void invoke('plugin:window|start_dragging', { label: 'main' }).catch(() => {});
+  }, { capture: true });
 
   const config = window.__DEEPSEEK_GLASS__;
   if (deepSeek) return;

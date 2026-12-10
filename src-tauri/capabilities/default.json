@@ -1,14 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Allow native dragging and layout restore on the supported chat sites.",
+  "description": "Allow native dragging on the supported chat sites.",
   "local": false,
   "windows": [
     "main"
   ],
   "permissions": [
-    "core:window:allow-start-dragging",
-    "allow-restore-window-layout"
+    "core:window:allow-start-dragging"
   ],
   "remote": {
     "urls": [

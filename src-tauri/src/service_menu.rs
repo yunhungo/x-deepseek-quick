@@ -153,21 +153,32 @@ pub(crate) fn local_navigation(app: &AppHandle, url: &url::Url) -> bool {
     )
 }
 
-fn local_window(app: &AppHandle, label: &'static str, page: &str) -> tauri::Result<WebviewWindow> {
+fn local_window(app: &AppHandle, picker: bool) -> tauri::Result<WebviewWindow> {
+    let label = if picker { PICKER } else { SETTINGS };
     if let Some(window) = app.get_webview_window(label) {
         return Ok(window);
     }
-    let picker = label == PICKER;
     let handle = app.clone();
-    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
-        .title(if picker {
-            "切换服务"
-        } else {
-            "DSQuick 设置"
-        })
-        .center()
-        .on_navigation(move |url| local_navigation(&handle, url))
-        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    let mut builder = WebviewWindowBuilder::new(
+        app,
+        label,
+        WebviewUrl::App(
+            if picker {
+                "index.html?picker=1"
+            } else {
+                "index.html"
+            }
+            .into(),
+        ),
+    )
+    .title(if picker {
+        "切换服务"
+    } else {
+        "DSQuick 设置"
+    })
+    .center()
+    .on_navigation(move |url| local_navigation(&handle, url))
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     if picker {
         builder = builder
             .inner_size(PICKER_WIDTH, picker_height(PROVIDERS.len()))
@@ -203,10 +214,10 @@ fn local_window(app: &AppHandle, label: &'static str, page: &str) -> tauri::Resu
     {
         let handle = window.clone();
         window.run_on_main_thread(move || {
-            if picker && let Err(error) = crate::configure_macos_window(&handle, 20.0) {
+            if picker && let Err(error) = crate::configure_macos_window(&handle) {
                 eprintln!("DSQuick: 无法设置选择器圆角 ({error})");
             }
-            if let Err(error) = crate::macos_glass::apply(&handle, 20.0) {
+            if let Err(error) = crate::macos_glass::apply(&handle) {
                 eprintln!("DSQuick: 无法设置 {label} 窗口模糊 ({error})");
             }
         })?;
@@ -250,7 +261,7 @@ fn next_highlight<'a>(
 }
 
 pub fn cycle(app: &AppHandle) -> tauri::Result<()> {
-    let picker = local_window(app, PICKER, "index.html?picker=1")?;
+    let picker = local_window(app, true)?;
     let visible = picker.is_visible()?;
     let state = app.state::<PickerState>();
     let sessions = app.state::<Sessions>();
@@ -383,25 +394,7 @@ pub fn on_menu(app: &AppHandle, event: MenuEvent) {
 }
 
 pub(crate) fn show_settings(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    show_settings_at(app, false)
-}
-
-pub(crate) fn show_layout_settings(app: &AppHandle) -> tauri::Result<()> {
-    let window = show_settings_at(app, true)?;
-    window.emit_to(
-        tauri::EventTarget::webview_window(SETTINGS),
-        "focus-layout-settings",
-        (),
-    )
-}
-
-fn show_settings_at(app: &AppHandle, layout: bool) -> tauri::Result<WebviewWindow> {
-    let page = if layout {
-        "index.html?layout=1"
-    } else {
-        "index.html"
-    };
-    let window = local_window(app, SETTINGS, page)?;
+    let window = local_window(app, false)?;
     window.set_always_on_top(app.state::<Sessions>().always_on_top())?;
     window.show()?;
     window.unminimize()?;
