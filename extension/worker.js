@@ -16,6 +16,7 @@ import { providers } from './provider-catalog.js';
 import { restorableUrl } from './provider-routes.js';
 import { getChat } from './api-keys.js';
 import { chatSettingsUrl, workspaceUrl } from './workspace-service.js';
+import { normalizeLayoutConfig, normalizeLayoutPreset } from './window-layout.js';
 
 const providerSessions = createProviderSessions(chrome, providers, restorableUrl);
 
@@ -334,6 +335,42 @@ chrome.commands.onCommand.addListener(async (command, eventTab) => {
 const trustedPanel = (sender) =>
   sender.id === chrome.runtime.id &&
   sender.url?.split('?')[0] === chrome.runtime.getURL('panel.html');
+
+async function ownsFloatingPanel(sender, tabId) {
+  if (!trustedPanel(sender) || !new URL(sender.url).searchParams.has('floating') ||
+      !Number.isInteger(tabId) || tabId <= 0 ||
+      (sender.tab?.id !== undefined && sender.tab.id !== tabId) || sender.frameId === 0) return false;
+  if (sender.tab?.id === tabId && Number.isInteger(sender.frameId) && sender.frameId > 0) return true;
+  // When MessageSender has partial frame metadata, verify ownership by document ID.
+  if (!sender.documentId) return false;
+  const [context] = await chrome.runtime.getContexts({
+    contextTypes: ['TAB'], documentIds: [sender.documentId], documentUrls: [sender.url], tabIds: [tabId],
+  });
+  return Number.isInteger(context?.frameId) && context.frameId > 0;
+}
+
+async function sendFloatingLayout(tabId, command) {
+  const send = (message) => chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
+  try {
+    return await send(command);
+  } catch (error) {
+    if (!/Receiving end does not exist/.test(error.message)) throw error;
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['source.js'] });
+    await send({ type: 'show-floating', tabId });
+    return send(command);
+  }
+}
+async function saveQuickAnchor(preset) {
+  // Serialize with Settings at the extension origin, also for panels embedded in HTTP tabs.
+  await navigator.locks.request('windowLayouts', async () => {
+    const { windowLayouts } = await chrome.storage.local.get('windowLayouts');
+    const config = normalizeLayoutConfig(windowLayouts);
+    const entry = config.presets.find(({ id }) => id === preset.id);
+    if (!entry?.quickAnchors?.includes(preset.anchor) || entry.anchor === preset.anchor) return;
+    entry.anchor = preset.anchor;
+    await chrome.storage.local.set({ windowLayouts: config });
+  });
+}
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (['capture', 'capture-cancelled'].includes(message?.type)) return;
   const run = async () => {
@@ -423,6 +460,21 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       pendingPickers.delete(key);
       return { picker: pending?.expires > Date.now() ? pending : null };
     }
+    if (['apply-floating-layout', 'floating-layout-state', 'restore-floating-layout', 'reset-floating'].includes(message.type)) {
+      if (!await ownsFloatingPanel(sender, tabId))
+        throw new Error('无效的悬浮面板来源');
+      const command = { type: message.type };
+      if (message.type === 'apply-floating-layout') {
+        const preset = normalizeLayoutPreset(message.preset);
+        if (!preset) throw new Error('无效的窗口布局');
+        command.preset = preset;
+      }
+      const result = await sendFloatingLayout(tabId, command);
+      if (!result) throw new Error('找不到悬浮窗，请重新打开');
+      if (result.ok !== false && command.preset?.quickAnchors?.includes(command.preset.anchor))
+        await saveQuickAnchor(command.preset);
+      return result;
+    }
     if (message.type === 'open-workspace') {
       const source = Number.isInteger(tabId) && tabId > 0
         ? await chrome.tabs.get(tabId).catch(() => null)
@@ -493,8 +545,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         'cancel-pick',
         'hide-floating',
         'restore',
-        'move-floating',
-        'reset-floating',
         'frame-scheme',
       ].includes(message.type)
     )

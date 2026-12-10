@@ -1,8 +1,18 @@
 /**
  * @created 2026-11-10
- * @description 隔离悬浮面板与语义采集，提供随滚动更新的元素高亮
+ * @description 管理悬浮面板布局与页面语义采集，提供随滚动更新的元素高亮
  * @author yunhungo
  */
+import {
+  detectEdgeSnapZone,
+  normalizeLayoutConfig,
+  normalizeLayoutPreset,
+  normalizeLayoutRect,
+  rectsMatch,
+  resizeFloatingRect,
+  resolveLayoutRect,
+} from '../shared/window-layout.js';
+
 (() => {
   if (globalThis.__dsquickSource) return;
   globalThis.__dsquickSource = true;
@@ -15,13 +25,20 @@
   const host = document.createElement('div');
   host.dataset.dsquick = '';
   const shadow = host.attachShadow({ mode: 'closed' });
-  const style = document.createElement('style');
-  style.textContent = '__DSQUICK_SOURCE_STYLE__';
-  shadow.append(style);
+  // A page's style-src policy can block an injected <style> even inside a shadow root.
+  const style = new CSSStyleSheet();
+  style.replaceSync('__DSQUICK_SOURCE_STYLE__');
+  shadow.adoptedStyleSheets = [style];
   document.documentElement.append(host);
   const box = document.createElement('div');
   box.className = 'floating';
   box.hidden = true;
+  const preview = document.createElement('div');
+  preview.className = 'snap-preview';
+  preview.setAttribute('aria-hidden', 'true');
+  const previewLabel = document.createElement('span');
+  previewLabel.className = 'snap-preview-label';
+  preview.append(previewLabel);
   const frame = document.createElement('iframe');
   frame.title = 'DSQuick';
   // Keep media queries independent of the last explicit panel theme.
@@ -33,7 +50,7 @@
     box.inert = selecting || box.hidden;
     // Chrome sends neither the outer pointer event nor a top-window blur when
     // focus moves straight between two cross-origin frames. Only watch while dismissible.
-    const watchFrames = !pinned && !box.hidden && !selecting && box.style.visibility !== 'hidden';
+    const watchFrames = !pinned && !box.hidden && !selecting && !box.dataset.interacting && box.style.visibility !== 'hidden';
     if (watchFrames && frameFocusTimer === undefined) {
       frameFocusTimer = setInterval(() => {
         if (document.hasFocus() && document.activeElement?.tagName === 'IFRAME')
@@ -45,7 +62,7 @@
     }
   }
   box.append(frame);
-  shadow.append(box);
+  shadow.append(preview, box);
   function insidePanel(event) {
     return (
       event.composedPath?.().includes(host) ||
@@ -54,14 +71,21 @@
   }
   function dismissOnPagePress() {
     if (pinned || box.hidden || selecting || box.style.visibility === 'hidden') return;
+    if (drag || resize) return;
     box.hidden = true;
     syncInteraction();
   }
   const LAYOUT_VERSION = 2;
+  const layoutConstraints = { minWidth: 300, minHeight: 280 };
   let saveBoundsTimer;
+  let animationTimer;
+  let layoutTarget;
+  let layoutQueue = Promise.resolve();
   let defaultLayout = true;
   let boundsTouched = false;
-  let resizeStart;
+  let resize;
+  let drag;
+  let lastViewport;
   function viewportBounds() {
     const viewport = window.visualViewport;
     return {
@@ -71,28 +95,55 @@
       height: viewport?.height > 0 ? viewport.height : innerHeight,
     };
   }
-  function applyBounds(bounds) {
-    const viewport = viewportBounds();
+  function applyBounds(bounds, viewport = viewportBounds()) {
     const width = Math.max(
-      Math.min(300, viewport.width),
+      Math.min(layoutConstraints.minWidth, viewport.width),
       Math.min(viewport.width, bounds.width),
     );
     const height = Math.max(
-      Math.min(280, viewport.height),
+      Math.min(layoutConstraints.minHeight, viewport.height),
       Math.min(viewport.height, bounds.height),
     );
-    Object.assign(box.style, {
-      left: `${Math.max(viewport.left, Math.min(viewport.left + viewport.width - width, bounds.left))}px`,
-      top: `${Math.max(viewport.top, Math.min(viewport.top + viewport.height - height, bounds.top))}px`,
-      width: `${width}px`,
-      height: `${height}px`,
+    setBounds({
+      left: Math.max(viewport.left, Math.min(viewport.left + viewport.width - width, bounds.left)),
+      top: Math.max(viewport.top, Math.min(viewport.top + viewport.height - height, bounds.top)),
+      width,
+      height,
     });
+  }
+  function setBounds(bounds) {
+    for (const key of ['left', 'top', 'width', 'height']) box.style[key] = `${bounds[key]}px`;
+    // Integer geometry can be a pixel smaller than the fractional CSS viewport.
+    box.style.setProperty('--dsq-min-width', `${Math.min(layoutConstraints.minWidth, bounds.width)}px`);
+    box.style.setProperty('--dsq-min-height', `${Math.min(layoutConstraints.minHeight, bounds.height)}px`);
+  }
+  function stopLayoutAnimation() {
+    clearTimeout(animationTimer);
+    delete box.dataset.layoutAnimating;
+    layoutTarget = undefined;
   }
   function syncViewport() {
     const viewport = viewportBounds();
+    if (lastViewport && Object.keys(viewport).every((key) => viewport[key] === lastViewport[key])) return;
+    lastViewport = viewport;
     for (const key of ['left', 'top', 'width', 'height'])
       box.style.setProperty(`--dsq-viewport-${key}`, `${viewport[key]}px`);
-    if (!defaultLayout && !box.hidden) applyBounds(box.getBoundingClientRect());
+    if (layoutTarget) {
+      layoutTarget.rect = resolveLayoutRect(layoutTarget.preset, viewport, layoutTarget.seed, layoutConstraints);
+      setBounds(layoutTarget.rect);
+      scheduleLayoutEnd();
+    } else if (!drag && !resize && !defaultLayout && !box.hidden) {
+      applyBounds(box.getBoundingClientRect(), viewport);
+    }
+  }
+  function scheduleLayoutEnd() {
+    clearTimeout(animationTimer);
+    animationTimer = setTimeout(() => {
+      const { rect } = layoutTarget;
+      stopLayoutAnimation();
+      setBounds(rect);
+      saveBounds();
+    }, 240);
   }
   syncViewport();
   chrome.storage.local
@@ -103,61 +154,203 @@
       // Migrate them once so the new full-height default actually takes effect.
       if (bounds.version !== LAYOUT_VERSION)
         return chrome.storage.local.set({ floatingBounds: null });
-      if (
-        !['left', 'top', 'width', 'height'].every((key) =>
-          Number.isFinite(bounds[key]),
-        )
-      )
-        return;
+      if (!normalizeLayoutRect(bounds)) return;
       defaultLayout = false;
       applyBounds(bounds);
     })
     .catch(() => {});
   function saveBounds() {
     clearTimeout(saveBoundsTimer);
+    if (layoutTarget || drag || resize) return;
     saveBoundsTimer = setTimeout(() => {
       if (box.hidden) return;
       const bounds = box.getBoundingClientRect();
-      chrome.storage.local
-        .set({
-          floatingBounds: defaultLayout
-            ? null
-            : {
-                version: LAYOUT_VERSION,
-                left: bounds.left,
-                top: bounds.top,
-                width: bounds.width,
-                height: bounds.height,
-              },
-        })
-        .catch(() => {});
+      persistBounds(normalizeLayoutRect(bounds)).catch(() => {});
     }, 250);
   }
-  function rememberUserResize() {
-    if (!resizeStart || box.hidden) return;
-    const bounds = box.getBoundingClientRect();
-    if (
-      Math.abs(bounds.width - resizeStart.width) > 1 ||
-      Math.abs(bounds.height - resizeStart.height) > 1
-    ) {
+  function persistBounds(rect) {
+    return chrome.storage.local.set({
+      floatingBounds: defaultLayout || !rect ? null : { version: LAYOUT_VERSION, ...rect },
+    });
+  }
+  function beginInteraction() {
+    const rect = normalizeLayoutRect(box.getBoundingClientRect());
+    if (!rect) return null;
+    if (layoutTarget) {
+      stopLayoutAnimation();
+      setBounds(rect);
+    }
+    boundsTouched = true;
+    clearTimeout(saveBoundsTimer);
+    box.dataset.interacting = 'true';
+    window.addEventListener('keydown', cancelOnEscape, true);
+    syncInteraction();
+    return { rect, viewport: viewportBounds() };
+  }
+  function endInteraction() {
+    delete box.dataset.interacting;
+    window.removeEventListener('keydown', cancelOnEscape, true);
+    syncInteraction();
+  }
+  function resizeTo(event) {
+    resize.next = resizeFloatingRect(resize.rect, resize.viewport, resize.handle.dataset.resize,
+      event.clientX - resize.x, event.clientY - resize.y, layoutConstraints);
+  }
+  function finishResize(event) {
+    if (!resize || (event && resize.pointerId !== event.pointerId)) return;
+    if (event?.type === 'pointerup') resizeTo(event);
+    const { handle, pointerId, next, raf } = resize;
+    resize = undefined;
+    cancelAnimationFrame(raf);
+    if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+    endInteraction();
+    if (next) {
       defaultLayout = false;
-      boundsTouched = true;
+      applyBounds(next);
+      persistBounds(normalizeLayoutRect(box.getBoundingClientRect())).catch(() => {});
+    }
+  }
+  for (const direction of ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) {
+    const handle = document.createElement('div');
+    handle.dataset.resize = direction;
+    handle.setAttribute('aria-hidden', 'true');
+    box.append(handle);
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || resize || drag || selecting) return;
+      const start = beginInteraction();
+      if (!start) return;
+      event.preventDefault();
+      handle.setPointerCapture(event.pointerId);
+      resize = { ...start, handle, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (resize?.pointerId !== event.pointerId) return;
+      resizeTo(event);
+      resize.raf ??= requestAnimationFrame(() => {
+        resize.raf = undefined;
+        setBounds(resize.next);
+      });
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      handle.addEventListener(type, finishResize);
+  }
+  function updateDrag(dx, dy) {
+    const { rect, viewport } = drag;
+    drag.drop = { ...rect, left: rect.left + dx, top: rect.top + dy };
+    box.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+    const zone = detectEdgeSnapZone(viewport, {
+      x: rect.left + dx + drag.panelX,
+      y: rect.top + dy + drag.panelY,
+    }, drag.zone?.id);
+    if (drag.zone === zone) return;
+    preview.dataset.morphing = String(Boolean(drag.zone && zone));
+    drag.zone = zone;
+    if (!zone) {
+      delete preview.dataset.zone;
+      return;
+    }
+    const target = resolveLayoutRect(zone.preset, viewport, rect, layoutConstraints);
+    for (const key of ['left', 'top', 'width', 'height']) preview.style[key] = `${target[key]}px`;
+    previewLabel.textContent = zone.label;
+    preview.dataset.zone = zone.id;
+  }
+  function finishDrag(snap = false) {
+    if (!drag) return;
+    const { drop, zone } = drag;
+    drag = undefined;
+    delete preview.dataset.zone;
+    delete box.dataset.dragging;
+    box.style.removeProperty('transform');
+    endInteraction();
+    if (drop) {
+      defaultLayout = false;
+      if (snap && zone) setBounds(drop);
+      else applyBounds(drop);
+    }
+    if (snap && zone) return applyLayout(zone.preset, undefined, true);
+    if (drop) return persistBounds(normalizeLayoutRect(box.getBoundingClientRect()));
+  }
+  function cancelInteraction() {
+    finishResize();
+    finishDrag()?.catch(() => {});
+  }
+  function handleDrag({ phase, dx, dy, panelX, panelY }) {
+    if (phase === 'start') {
+      if (box.hidden || selecting || resize || drag || !Number.isFinite(panelX) || !Number.isFinite(panelY)) return;
+      const start = beginInteraction();
+      if (!start) return;
+      drag = { ...start, panelX: panelX + box.clientLeft, panelY: panelY + box.clientTop, zone: null };
+      box.dataset.dragging = 'true';
+    } else if (drag) {
+      if ((phase === 'move' || phase === 'end') && Number.isFinite(dx) && Number.isFinite(dy)) updateDrag(dx, dy);
+      if (phase === 'end' || phase === 'cancel') return finishDrag(phase === 'end');
     }
   }
   function resetBounds() {
     boundsTouched = true;
     defaultLayout = true;
-    resizeStart = undefined;
+    stopLayoutAnimation();
     clearTimeout(saveBoundsTimer);
-    for (const property of ['left', 'top', 'width', 'height'])
+    for (const property of ['left', 'top', 'width', 'height', '--dsq-min-width', '--dsq-min-height'])
       box.style.removeProperty(property);
     syncViewport();
     return chrome.storage.local.set({ floatingBounds: null });
   }
-  const boundsObserver = new ResizeObserver(() => {
-    rememberUserResize();
-    saveBounds();
-  });
+  async function rememberedLayout() {
+    const { floatingLayoutState, windowLayouts } = await chrome.storage.local.get(['floatingLayoutState', 'windowLayouts']);
+    if (floatingLayoutState?.version !== 1) return {};
+    const stored = normalizeLayoutPreset(floatingLayoutState.preset);
+    if (!stored) return {};
+    const snapped = floatingLayoutState.snapped === true;
+    const configured = !snapped && windowLayouts && normalizeLayoutConfig(windowLayouts).presets.find(({ id }) => id === stored.id);
+    const preset = configured || stored;
+    return { preset, rect: normalizeLayoutRect(floatingLayoutState.rect), snapped };
+  }
+  async function floatingLayoutState() {
+    const { preset, rect } = await rememberedLayout();
+    const currentRect = layoutTarget?.rect ?? normalizeLayoutRect(box.getBoundingClientRect());
+    const viewport = viewportBounds();
+    const target = preset && resolveLayoutRect(preset, viewport, rect ?? currentRect ?? viewport, layoutConstraints);
+    const drifted = Boolean(preset && !rectsMatch(currentRect, target));
+    return {
+      currentRect, viewport, drifted,
+      activePresetId: preset && !drifted ? preset.id : null,
+      rememberedPreset: preset ?? null,
+    };
+  }
+  function applyLayout(preset, rememberedRect, snapped = false) {
+    const current = normalizeLayoutRect(box.getBoundingClientRect());
+    const viewport = viewportBounds();
+    const seed = rememberedRect ?? layoutTarget?.rect ?? current ?? viewport;
+    const rect = resolveLayoutRect(preset, viewport, seed, layoutConstraints);
+    boundsTouched = true;
+    defaultLayout = false;
+    clearTimeout(saveBoundsTimer);
+    box.dataset.layoutAnimating = 'true';
+    layoutTarget = { preset, seed, rect };
+    setBounds(rect);
+    scheduleLayoutEnd();
+    return chrome.storage.local.set({
+      floatingBounds: { version: LAYOUT_VERSION, ...rect },
+      // Keep the original X and dimensions available after restoring in a smaller viewport.
+      floatingLayoutState: { version: 1, preset, rect: rememberedRect ?? rect, ...(snapped ? { snapped } : {}) },
+    });
+  }
+  function handleLayoutMessage(message) {
+    if (message.type === 'floating-layout-state') return floatingLayoutState();
+    cancelInteraction();
+    if (message.type === 'apply-floating-layout') {
+      const preset = normalizeLayoutPreset(message.preset);
+      if (!preset) throw new Error('无效的窗口布局');
+      return applyLayout(preset);
+    }
+    return rememberedLayout().then(({ preset, rect, snapped }) => {
+      if (preset) return applyLayout(preset, rect, snapped);
+      if (message.type === 'reset-floating') return resetBounds();
+      return {};
+    });
+  }
+  const boundsObserver = new ResizeObserver(saveBounds);
   boundsObserver.observe(box);
   window.addEventListener(
     'pointerdown',
@@ -168,34 +361,17 @@
         (event.button ?? 0) !== 0
       )
         return;
-      if (!insidePanel(event)) {
-        dismissOnPagePress();
-        return;
-      }
-      const bounds = box.getBoundingClientRect();
-      const right = bounds.left + bounds.width;
-      const bottom = bounds.top + bounds.height;
-      if (
-        event.clientX >= right - 18 &&
-        event.clientX <= right &&
-        event.clientY >= bottom - 18 &&
-        event.clientY <= bottom
-      )
-        resizeStart = bounds;
+      if (!insidePanel(event)) dismissOnPagePress();
     },
     true,
   );
-  for (const type of ['pointerup', 'pointercancel']) {
-    window.addEventListener(
-      type,
-      () => {
-        rememberUserResize();
-        resizeStart = undefined;
-      },
-      true,
-    );
+  function cancelOnEscape(event) {
+    if (event.key !== 'Escape' || (!drag && !resize)) return;
+    event.preventDefault();
+    cancelInteraction();
   }
   function viewportChanged() {
+    cancelInteraction();
     syncViewport();
     saveBounds();
   }
@@ -420,14 +596,17 @@
       if (!frame.getAttribute('src'))
         frame.src = `${panelURL}?floating=1&source=${message.tabId}`;
       box.hidden = Boolean(message.toggle && !box.hidden);
+      if (box.hidden) cancelInteraction();
       if (selecting) cancelPick();
       syncInteraction();
       if (!box.hidden) {
+        lastViewport = undefined;
         syncViewport();
         if (document.activeElement?.tagName === 'IFRAME') frame.focus({ preventScroll: true });
       }
     }
     if (message.type === 'hide-floating') {
+      cancelInteraction();
       box.hidden = true;
       stop();
     }
@@ -441,26 +620,25 @@
       syncInteraction();
     }
     if (message.type === 'cancel-pick') stop();
-    if (message.type === 'reset-floating') {
-      resetBounds().then(
-        () => reply({}),
-        () => reply({ ok: false, error: '无法保存默认窗口大小，请重试' }),
+    if (['apply-floating-layout', 'floating-layout-state', 'restore-floating-layout', 'reset-floating'].includes(message.type)) {
+      const operation = layoutQueue.then(() => handleLayoutMessage(message));
+      layoutQueue = operation.catch(() => {});
+      operation.then(
+        (result) => reply(result ?? {}),
+        (error) => reply({ ok: false, error: error.message || '无法更新窗口布局，请重试' }),
       );
       return true;
     }
-    if (message.type === 'move-floating') {
-      boundsTouched = true;
-      defaultLayout = false;
-      const bounds = box.getBoundingClientRect();
-      applyBounds({
-        left: bounds.left + (Number.isFinite(message.dx) ? message.dx : 0),
-        top: bounds.top + (Number.isFinite(message.dy) ? message.dy : 0),
-        width: bounds.width,
-        height: bounds.height,
-      });
-      saveBounds();
+    if (message.type === 'floating-drag') {
+      const operation = handleDrag(message);
+      if (operation) {
+        layoutQueue = Promise.allSettled([layoutQueue, operation]);
+        operation.then(() => reply({}), () => reply({ ok: false, error: '无法保存悬浮窗位置' }));
+        return true;
+      }
     }
     if (message.type === 'pick') {
+      cancelInteraction();
       stop();
       selecting = true;
       if (document.activeElement === host) frame.blur();
@@ -483,7 +661,9 @@
     reply({});
   });
   window.addEventListener('pagehide', () => {
+    cancelInteraction();
     stop();
+    stopLayoutAnimation();
     clearTimeout(saveBoundsTimer);
     clearInterval(frameFocusTimer);
     frameFocusTimer = undefined;

@@ -4,7 +4,8 @@
  * @author yunhungo
  */
 :host {
-  all: initial;
+  all: initial !important;
+  display: contents !important;
 }
 .mark {
   position: fixed;
@@ -37,12 +38,10 @@
   top: var(--dsq-viewport-top, 0px);
   width: min(460px, var(--dsq-viewport-width, 100vw));
   height: var(--dsq-viewport-height, 100vh);
-  min-width: min(300px, var(--dsq-viewport-width, 100vw));
-  min-height: min(280px, var(--dsq-viewport-height, 100vh));
+  min-width: min(var(--dsq-min-width, 300px), var(--dsq-viewport-width, 100vw));
+  min-height: min(var(--dsq-min-height, 280px), var(--dsq-viewport-height, 100vh));
   max-width: var(--dsq-viewport-width, 100vw);
   max-height: var(--dsq-viewport-height, 100vh);
-  resize: both;
-  overflow: hidden;
   border: 1px solid var(--dsq-border);
   border-radius: 16px;
   box-shadow: var(--dsq-shadow);
@@ -58,6 +57,12 @@
   backdrop-filter: blur(24px);
 }
 .floating[data-picking='true'] { visibility: hidden; pointer-events: none; }
+.floating[data-layout-animating='true'] {
+  $layout-motion: 240ms cubic-bezier(0.2, 0.9, 0.2, 1);
+  transition: left $layout-motion, top $layout-motion, width $layout-motion, height $layout-motion;
+}
+.floating[data-dragging='true'] { will-change: transform; }
+.floating[data-interacting='true'] > iframe { pointer-events: none; }
 .floating[hidden] { display: none; }
 .floating > iframe {
   position: relative;
@@ -65,4 +70,103 @@
   width: 100%;
   height: 100%;
   border: 0;
+  border-radius: 15px;
+}
+
+.floating > [data-resize] {
+  --edge-hit: 6px;
+  --corner-hit: 14px;
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+  user-select: none;
+}
+.floating > [data-resize='n'],
+.floating > [data-resize='s'] {
+  inset-inline: 0;
+  height: var(--edge-hit);
+  cursor: ns-resize;
+}
+.floating > [data-resize='e'],
+.floating > [data-resize='w'] {
+  inset-block: 0;
+  width: var(--edge-hit);
+  cursor: ew-resize;
+}
+.floating > [data-resize^='n'] { top: 0; }
+.floating > [data-resize^='s'] { bottom: 0; }
+.floating > [data-resize$='w'] { left: 0; }
+.floating > [data-resize$='e'] { right: 0; }
+.floating > :is([data-resize='ne'], [data-resize='nw'], [data-resize='se'], [data-resize='sw']) {
+  z-index: 2;
+  width: var(--corner-hit);
+  height: var(--corner-hit);
+}
+.floating > :is([data-resize='ne'], [data-resize='sw']) { cursor: nesw-resize; }
+.floating > :is([data-resize='nw'], [data-resize='se']) { cursor: nwse-resize; }
+
+.snap-preview {
+  --snap-easing: cubic-bezier(0.2, 0.9, 0.2, 1);
+  --snap-appearance: 180ms var(--snap-easing);
+  --snap-morph: 200ms var(--snap-easing);
+  --snap-fill: #e5f0ff52;
+  --snap-border: #4e86ebd9;
+  --snap-glow: #2173f04d;
+  --snap-highlight: #ffffffba;
+  --snap-ink: #173764;
+  --snap-pill: #f3f8ffda;
+  all: initial;
+  position: fixed;
+  z-index: 2147483645;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  contain: layout paint;
+  pointer-events: none;
+  user-select: none;
+  border: 1.5px solid var(--snap-border);
+  border-radius: 16px;
+  background: var(--snap-fill);
+  backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 10px 32px #0003, 0 0 18px var(--snap-glow), inset 0 1px 0 var(--snap-highlight);
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity var(--snap-appearance), transform var(--snap-appearance), visibility 180ms;
+}
+.snap-preview[data-zone] {
+  visibility: visible;
+  opacity: 1;
+  transform: scale(1);
+}
+.snap-preview[data-zone][data-morphing='true'] {
+  transition: opacity var(--snap-appearance), transform var(--snap-appearance),
+    left var(--snap-morph), top var(--snap-morph), width var(--snap-morph), height var(--snap-morph);
+}
+.snap-preview-label {
+  box-sizing: border-box;
+  padding: 7px 15px;
+  border: 1px solid var(--snap-highlight);
+  border-radius: 999px;
+  background: var(--snap-pill);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 3px 12px #0002, inset 0 1px 0 var(--snap-highlight);
+  color: var(--snap-ink);
+  white-space: nowrap;
+  font: 600 13px/1.25 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  .snap-preview {
+    --snap-fill: #25385864;
+    --snap-border: #8dbbffde;
+    --snap-glow: #6fa7ff50;
+    --snap-highlight: #d4e7ff4d;
+    --snap-ink: #edf5ff;
+    --snap-pill: #19283fe0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .floating[data-layout-animating='true'],
+  .snap-preview,
+  .snap-preview[data-zone][data-morphing='true'] { transition: none; }
 }

@@ -1,6 +1,6 @@
 /**
  * @created 2026-11-10
- * @description 面板工具栏、主题与经用户触发的附件传递
+ * @description 面板工具栏、窗口布局、主题与经用户触发的附件传递
  * @author yunhungo
  */
 import {
@@ -16,6 +16,7 @@ import { providerName, restorableUrl } from './provider-routes.js';
 import { selectionKey } from './provider-sessions.js';
 import { workspaceUrl, isChatId } from './workspace-service.js';
 import { listChats, watchChats } from './api-keys.js';
+import { mountLayoutPopover } from './layout-ui.js';
 
 const floating = new URLSearchParams(location.search).has('floating');
 document.documentElement.dataset.mode = floating ? 'floating' : 'fixed';
@@ -53,7 +54,12 @@ function notify(text) {
 }
 async function request(type, extra = {}) {
   const result = await chrome.runtime.sendMessage({ type, ...extra });
-  if (!result?.ok) throw new Error(result?.error || '操作失败');
+  if (!result?.ok) {
+    if (result?.error === '未知操作' &&
+        ['apply-floating-layout', 'floating-layout-state', 'restore-floating-layout', 'reset-floating'].includes(type))
+      throw new Error('请先在扩展页重新加载 DSQuick 后再试');
+    throw new Error(result?.error || '操作失败');
+  }
   return result;
 }
 async function act(fn) {
@@ -81,7 +87,7 @@ const chatContainer = document.querySelector('main');
 const workspaceActions = document.querySelector('#workspace-actions');
 const workspaceTab = document.querySelector('#workspace-tab');
 const [settings, session, profiles] = await Promise.all([
-  chrome.storage.local.get(['theme', 'defaultProvider', 'providerOrder']),
+  chrome.storage.local.get(['theme', 'defaultProvider', 'providerOrder', ...(floating ? ['windowLayouts'] : [])]),
   chrome.storage.session.get([routeKey, serviceKey]),
   listChats().catch(() => []),
 ]);
@@ -95,6 +101,17 @@ let previousService = savedService?.current === service ? savedService.previous 
 let loaded = false;
 let switching = false;
 
+const layoutButton = document.querySelector('#layout');
+const layoutMenu = document.querySelector('#layout-menu');
+let layoutGeneration = 0;
+function closeLayout(restoreFocus = false) {
+  if (layoutMenu.hidden) return;
+  layoutGeneration++;
+  layoutMenu.hidden = true;
+  layoutButton.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) layoutButton.focus();
+}
+
 const serviceMenu = mountServiceMenu(
   document.querySelector('#service'),
   document.querySelector('#service-menu'),
@@ -102,6 +119,7 @@ const serviceMenu = mountServiceMenu(
   {
     onSelect: (id) => act(() => selectService(id)),
     onSettings: () => act(() => chrome.runtime.openOptionsPage()),
+    onOpen: closeLayout,
   },
 );
 serviceMenu.setOrder(providerOrder);
@@ -292,6 +310,7 @@ function closeTheme(restoreFocus = false) {
   if (restoreFocus) themeButton.focus();
 }
 function openTheme() {
+  closeLayout();
   themeMenu.hidden = false;
   themeButton.setAttribute('aria-expanded', 'true');
   themeOptions.find((option) => option.dataset.themeChoice === theme).focus();
@@ -343,6 +362,54 @@ document.addEventListener('pointerdown', (event) => {
     closeTheme();
 });
 window.addEventListener('blur', () => closeTheme());
+let applyingLayout = false;
+async function applyFloatingLayout(type, extra) {
+  if (applyingLayout) return;
+  applyingLayout = true;
+  try {
+    await act(async () => {
+      await request(type, extra);
+      closeLayout(true);
+    });
+  } finally {
+    applyingLayout = false;
+  }
+}
+const layoutPopover = floating ? mountLayoutPopover(layoutMenu, {
+  config: settings.windowLayouts,
+  onClose: () => closeLayout(true),
+  onManage: () => {
+    closeLayout(true);
+    void act(() => chrome.tabs.create({ url: chrome.runtime.getURL('settings.html#layout-settings') }));
+  },
+  onRestore: () => void applyFloatingLayout('restore-floating-layout'),
+  onApply: (preset) => void applyFloatingLayout('apply-floating-layout', { preset }),
+}) : null;
+
+if (layoutPopover) {
+  layoutButton.hidden = false;
+  layoutButton.onclick = () => {
+    if (!layoutMenu.hidden) {
+      closeLayout(true);
+      return;
+    }
+    closeTheme();
+    serviceMenu.close();
+    const generation = ++layoutGeneration;
+    layoutPopover.setState({});
+    layoutMenu.hidden = false;
+    layoutButton.setAttribute('aria-expanded', 'true');
+    layoutPopover.focus();
+    void act(async () => {
+      const state = await request('floating-layout-state');
+      if (generation === layoutGeneration) layoutPopover.setState(state);
+    });
+  };
+  document.addEventListener('pointerdown', (event) => {
+    if (!layoutMenu.contains(event.target) && !layoutButton.contains(event.target)) closeLayout();
+  });
+  window.addEventListener('blur', () => closeLayout());
+}
 document.querySelector('#login').onclick = () =>
   chrome.tabs.create({ url: 'https://chat.deepseek.com/' });
 document.querySelector('#pick').onclick = () => capture('pick');
@@ -431,34 +498,65 @@ function cancelSelection() {
   act(() => request('cancel-pick'));
 }
 window.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || !themeMenu.hidden) return;
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  if (pointer) {
+    event.preventDefault();
+    finishDrag('cancel');
+    return;
+  }
+  if (!themeMenu.hidden) return;
+  if (!layoutMenu.hidden) {
+    event.preventDefault();
+    closeLayout(true);
+    return;
+  }
   cancelSelection();
 });
 let pointer;
 const toolbar = document.querySelector('#toolbar');
+function sendDrag(phase, data) {
+  chrome.tabs.sendMessage(sourceTab, { type: 'floating-drag', phase, ...data }, { frameId: 0 })
+    .then((response) => { if (response?.ok === false) notify(response.error); })
+    .catch(() => {});
+}
+function updateDrag(event) {
+  const dx = event.screenX - pointer.x;
+  const dy = event.screenY - pointer.y;
+  if (pointer.delta || Math.hypot(dx, dy) >= 3) pointer.delta = { dx, dy };
+}
+function finishDrag(phase, event) {
+  if (!pointer || (event && event.pointerId !== pointer.id)) return;
+  if (phase === 'end') updateDrag(event);
+  const { id, raf, delta } = pointer;
+  pointer = undefined;
+  cancelAnimationFrame(raf);
+  sendDrag(phase, delta);
+  if (toolbar.hasPointerCapture(id)) toolbar.releasePointerCapture(id);
+}
 toolbar.addEventListener('dblclick', (event) => {
   if (!floating || event.target.closest('button,a,input,select,img')) return;
   event.preventDefault();
-  pointer = undefined;
   act(() => request('reset-floating'));
 });
 toolbar.addEventListener('pointerdown', (event) => {
-  if (!floating || event.target.closest('button')) return;
-  pointer = { x: event.screenX, y: event.screenY };
+  if (!floating || pointer || event.button !== 0 || event.target.closest('button,a,input,select,img')) return;
+  pointer = { id: event.pointerId, x: event.screenX, y: event.screenY };
   toolbar.setPointerCapture(event.pointerId);
+  sendDrag('start', { panelX: event.clientX, panelY: event.clientY });
 });
 toolbar.addEventListener('pointermove', (event) => {
-  if (!pointer) return;
-  request('move-floating', {
-    dx: event.screenX - pointer.x,
-    dy: event.screenY - pointer.y,
-  }).catch(() => {});
-  pointer = { x: event.screenX, y: event.screenY };
-});
-for (const type of ['pointerup', 'lostpointercapture'])
-  toolbar.addEventListener(type, () => {
-    pointer = undefined;
+  if (pointer?.id !== event.pointerId) return;
+  updateDrag(event);
+  if (!pointer.delta) return;
+  pointer.raf ??= requestAnimationFrame(() => {
+    pointer.raf = undefined;
+    sendDrag('move', pointer.delta);
   });
+});
+toolbar.addEventListener('pointerup', (event) => finishDrag('end', event));
+for (const type of ['pointercancel', 'lostpointercapture'])
+  toolbar.addEventListener(type, (event) => finishDrag('cancel', event));
+window.addEventListener('pagehide', () => finishDrag('cancel'));
 function deliver(webChat) {
   webChat.pending.failed = false;
   sendPending(webChat);
@@ -640,6 +738,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
     providerOrder = changes.providerOrder.newValue;
     serviceMenu.setOrder(providerOrder);
     panelPicker.setOrder(providerOrder);
+  }
+  if (area === 'local' && changes.windowLayouts) {
+    layoutPopover?.setConfig(changes.windowLayouts.newValue);
   }
 });
 consumeCapture((await chrome.storage.session.get(captureKey))[captureKey]);

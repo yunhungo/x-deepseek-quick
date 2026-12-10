@@ -1,0 +1,228 @@
+{
+  "version": 1,
+  "geometry": [
+    {
+      "name": "top-left",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":401},"height":{"mode":"px","value":301},"anchor":"top-left"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1484,"top":116,"width":401,"height":301}
+    },
+    {
+      "name": "top-center",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":401},"height":{"mode":"px","value":301},"anchor":"top-center"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1100,"top":116,"width":401,"height":301}
+    },
+    {
+      "name": "top-right",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":401},"height":{"mode":"px","value":301},"anchor":"top-right"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-717,"top":116,"width":401,"height":301}
+    },
+    {
+      "name": "center-left",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":401},"height":{"mode":"px","value":301},"anchor":"center-left"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1484,"top":350,"width":401,"height":301}
+    },
+    {
+      "name": "center",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":401},"height":{"mode":"px","value":301},"anchor":"center"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1100,"top":350,"width":401,"height":301}
+    },
+    {
+      "name": "center-right",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":401},"height":{"mode":"px","value":301},"anchor":"center-right"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-717,"top":350,"width":401,"height":301}
+    },
+    {
+      "name": "bottom-left",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":401},"height":{"mode":"px","value":301},"anchor":"bottom-left"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1484,"top":583,"width":401,"height":301}
+    },
+    {
+      "name": "bottom-center",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":401},"height":{"mode":"px","value":301},"anchor":"bottom-center"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1100,"top":583,"width":401,"height":301}
+    },
+    {
+      "name": "bottom-right",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":401},"height":{"mode":"px","value":301},"anchor":"bottom-right"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-717,"top":583,"width":401,"height":301}
+    },
+    {
+      "name": "preserve horizontal position",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":0,"width":{"mode":"keep"},"height":{"mode":"ratio","value":1},"anchor":"top-left","keepHorizontal":true},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1240,"top":100,"width":527,"height":800}
+    },
+    {
+      "name": "clamp preserved horizontal position to right edge",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":0,"width":{"mode":"keep"},"height":{"mode":"ratio","value":1},"anchor":"top-left","keepHorizontal":true},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-5,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-827,"top":100,"width":527,"height":800}
+    },
+    {
+      "name": "half pixel ties round toward positive infinity",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":0,"width":{"mode":"keep"},"height":{"mode":"keep"},"anchor":"center","keepHorizontal":true},
+      "workArea": {"left":-800,"top":-450,"width":800,"height":800},
+      "currentRect": {"left":-625.5,"top":-30,"width":401.5,"height":302.5},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-625,"top":-201,"width":402,"height":303}
+    },
+    {
+      "name": "clamp preserved horizontal position to left inset and keep height",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":12,"width":{"mode":"keep"},"height":{"mode":"keep"},"anchor":"bottom-left","keepHorizontal":true},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-2000,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1488,"top":469,"width":527,"height":419}
+    },
+    {
+      "name": "compact ratios use inset work area",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"ratio","value":0.25},"height":{"mode":"px","value":520},"anchor":"bottom-right"},
+      "workArea": {"left":0,"top":0,"width":1440,"height":900},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":1072,"top":364,"width":352,"height":520}
+    },
+    {
+      "name": "margin yields to minimum dimensions",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":48,"width":{"mode":"ratio","value":0.25},"height":{"mode":"px","value":520},"anchor":"bottom-right"},
+      "workArea": {"left":-40,"top":25,"width":320,"height":300},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-30,"top":35,"width":300,"height":280}
+    },
+    {
+      "name": "area smaller than both minimums",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"ratio","value":0.25},"height":{"mode":"px","value":520},"anchor":"bottom-right"},
+      "workArea": {"left":70,"top":80,"width":220,"height":160},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":70,"top":80,"width":220,"height":160}
+    },
+    {
+      "name": "desktop minimums and positive secondary display offset",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"ratio","value":0.25},"height":{"mode":"px","value":520},"anchor":"top-right"},
+      "workArea": {"left":2500,"top":-120,"width":880,"height":640},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":420,"minHeight":480},
+      "expected": {"left":2944,"top":-104,"width":420,"height":520}
+    },
+    {
+      "name": "inward rounding with fractional viewport edges",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":0,"width":{"mode":"ratio","value":1},"height":{"mode":"ratio","value":1},"anchor":"center"},
+      "workArea": {"left":-9.75,"top":2.25,"width":119.5,"height":70.5},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-9,"top":3,"width":118,"height":69}
+    },
+    {
+      "name": "large fixed dimensions cap at usable area",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":16,"width":{"mode":"px","value":4000},"height":{"mode":"px","value":4000},"anchor":"bottom-right"},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":527,"height":419},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1484,"top":116,"width":1168,"height":768}
+    },
+    {
+      "name": "keep dimensions cap at usable area",
+      "preset": {"id":"fixture","name":"测试布局","visible":true,"margin":0,"width":{"mode":"keep"},"height":{"mode":"keep"},"anchor":"top-left","keepHorizontal":true},
+      "workArea": {"left":-1500,"top":100,"width":1200,"height":800},
+      "currentRect": {"left":-1240,"top":172,"width":1500,"height":900},
+      "constraints": {"minWidth":300,"minHeight":280},
+      "expected": {"left":-1500,"top":100,"width":1200,"height":800}
+    }
+  ],
+  "defaults": [
+    {"id":"center","name":"居中","builtin":true,"visible":true,"margin":0,"width":{"mode":"ratio","value":0.6},"height":{"mode":"ratio","value":0.8},"anchor":"center"},
+    {"id":"fill","name":"填满","builtin":true,"visible":true,"margin":0,"width":{"mode":"ratio","value":1},"height":{"mode":"ratio","value":1},"anchor":"center"},
+    {"id":"full-height","name":"高度填满","builtin":true,"visible":true,"margin":0,"width":{"mode":"keep"},"height":{"mode":"ratio","value":1},"anchor":"top-left","keepHorizontal":true},
+    {"id":"left-third","name":"左 1/3","builtin":true,"visible":true,"margin":0,"width":{"mode":"ratio","value":0.3333333333333333},"height":{"mode":"ratio","value":1},"anchor":"top-left"},
+    {"id":"right-third","name":"右 1/3","builtin":true,"visible":false,"margin":0,"width":{"mode":"ratio","value":0.3333333333333333},"height":{"mode":"ratio","value":1},"anchor":"top-right"},
+    {"id":"left-half","name":"左半屏","builtin":true,"visible":true,"margin":0,"width":{"mode":"ratio","value":0.5},"height":{"mode":"ratio","value":1},"anchor":"top-left"},
+    {"id":"right-half","name":"右半屏","builtin":true,"visible":true,"margin":0,"width":{"mode":"ratio","value":0.5},"height":{"mode":"ratio","value":1},"anchor":"top-right"},
+    {"id":"compact-quarter","name":"小窗 1/4","builtin":true,"visible":true,"margin":16,"width":{"mode":"ratio","value":0.25},"height":{"mode":"px","value":520},"anchor":"bottom-right","quickAnchors":["bottom-left","bottom-right","center-left","center-right","top-right","center"]}
+  ],
+  "snapZones": [
+    {"id":"snap-top-left-third","label":"左上 1/3","preset":{"id":"snap-top-left-third","name":"左上 1/3","visible":true,"margin":0,"width":{"mode":"ratio","value":0.3333333333333333},"height":{"mode":"ratio","value":0.5},"anchor":"top-left"}},
+    {"id":"snap-top-left-half","label":"左上 1/2","preset":{"id":"snap-top-left-half","name":"左上 1/2","visible":true,"margin":0,"width":{"mode":"ratio","value":0.5},"height":{"mode":"ratio","value":0.5},"anchor":"top-left"}},
+    {"id":"snap-top-right-third","label":"右上 1/3","preset":{"id":"snap-top-right-third","name":"右上 1/3","visible":true,"margin":0,"width":{"mode":"ratio","value":0.3333333333333333},"height":{"mode":"ratio","value":0.5},"anchor":"top-right"}},
+    {"id":"snap-top-right-half","label":"右上 1/2","preset":{"id":"snap-top-right-half","name":"右上 1/2","visible":true,"margin":0,"width":{"mode":"ratio","value":0.5},"height":{"mode":"ratio","value":0.5},"anchor":"top-right"}},
+    {"id":"fill","label":"填满","preset":{"id":"fill","name":"填满","builtin":true,"visible":true,"margin":0,"width":{"mode":"ratio","value":1},"height":{"mode":"ratio","value":1},"anchor":"center"}},
+    {"id":"left-third","label":"左 1/3","preset":{"id":"left-third","name":"左 1/3","builtin":true,"visible":true,"margin":0,"width":{"mode":"ratio","value":0.3333333333333333},"height":{"mode":"ratio","value":1},"anchor":"top-left"}},
+    {"id":"right-third","label":"右 1/3","preset":{"id":"right-third","name":"右 1/3","builtin":true,"visible":false,"margin":0,"width":{"mode":"ratio","value":0.3333333333333333},"height":{"mode":"ratio","value":1},"anchor":"top-right"}},
+    {"id":"snap-bottom-left-compact","label":"左下小窗","preset":{"id":"compact-quarter","name":"小窗 1/4","builtin":true,"visible":true,"margin":16,"width":{"mode":"ratio","value":0.25},"height":{"mode":"px","value":520},"anchor":"bottom-left","quickAnchors":["bottom-left","bottom-right","center-left","center-right","top-right","center"]}},
+    {"id":"snap-bottom-right-compact","label":"右下小窗","preset":{"id":"compact-quarter","name":"小窗 1/4","builtin":true,"visible":true,"margin":16,"width":{"mode":"ratio","value":0.25},"height":{"mode":"px","value":520},"anchor":"bottom-right","quickAnchors":["bottom-left","bottom-right","center-left","center-right","top-right","center"]}}
+  ],
+  "snapCases": [
+    {"name":"top left tight boundary","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":180,"y":24},"currentZoneId":null,"expected":"snap-top-left-third"},
+    {"name":"top left upper band","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":181,"y":24},"currentZoneId":null,"expected":"snap-top-left-half"},
+    {"name":"top left third boundary","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":480,"y":24},"currentZoneId":null,"expected":"snap-top-left-half"},
+    {"name":"top center border","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":481,"y":24},"currentZoneId":null,"expected":"fill"},
+    {"name":"top center","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":720,"y":0},"currentZoneId":null,"expected":"fill"},
+    {"name":"top right third boundary","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":960,"y":24},"currentZoneId":null,"expected":"snap-top-right-half"},
+    {"name":"top right upper band","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1259,"y":24},"currentZoneId":null,"expected":"snap-top-right-half"},
+    {"name":"top right tight boundary","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1260,"y":24},"currentZoneId":null,"expected":"snap-top-right-third"},
+    {"name":"left upper corner height","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":24,"y":140},"currentZoneId":null,"expected":"snap-top-left-third"},
+    {"name":"right upper corner height","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1416,"y":140},"currentZoneId":null,"expected":"snap-top-right-third"},
+    {"name":"left middle starts below corner","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":24,"y":141},"currentZoneId":null,"expected":"left-third"},
+    {"name":"right middle starts below corner","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1416,"y":141},"currentZoneId":null,"expected":"right-third"},
+    {"name":"left middle","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":0,"y":500},"currentZoneId":null,"expected":"left-third"},
+    {"name":"right middle","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1440,"y":500},"currentZoneId":null,"expected":"right-third"},
+    {"name":"left bottom side begins at the corner height","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":24,"y":760},"currentZoneId":null,"expected":"snap-bottom-left-compact"},
+    {"name":"right bottom side begins at the corner height","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1416,"y":760},"currentZoneId":null,"expected":"snap-bottom-right-compact"},
+    {"name":"left bottom width boundary","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":240,"y":876},"currentZoneId":null,"expected":"snap-bottom-left-compact"},
+    {"name":"right bottom width boundary","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1200,"y":876},"currentZoneId":null,"expected":"snap-bottom-right-compact"},
+    {"name":"bottom middle stays free","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":720,"y":900},"currentZoneId":null,"expected":null},
+    {"name":"bottom beside left corner stays free","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":241,"y":900},"currentZoneId":null,"expected":null},
+    {"name":"bottom beside right corner stays free","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1199,"y":900},"currentZoneId":null,"expected":null},
+    {"name":"center stays free","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":720,"y":450},"currentZoneId":null,"expected":null},
+    {"name":"left beyond enter band","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":25,"y":450},"currentZoneId":null,"expected":null},
+    {"name":"active drag morphs between zones within the exit band","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":36,"y":100},"currentZoneId":"left-third","expected":"snap-top-left-third"},
+    {"name":"retain left at exit boundary","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":38,"y":450},"currentZoneId":"left-third","expected":"left-third"},
+    {"name":"exit left beyond hysteresis","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":39,"y":450},"currentZoneId":"left-third","expected":null},
+    {"name":"retain right at exit boundary","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1402,"y":450},"currentZoneId":"right-third","expected":"right-third"},
+    {"name":"exit right beyond hysteresis","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":1401,"y":450},"currentZoneId":"right-third","expected":null},
+    {"name":"retain fill at exit boundary","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":720,"y":38},"currentZoneId":"fill","expected":"fill"},
+    {"name":"leave fill beyond hysteresis","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":720,"y":39},"currentZoneId":"fill","expected":null},
+    {"name":"new top zone wins inside enter band","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":250,"y":20},"currentZoneId":"fill","expected":"snap-top-left-half"},
+    {"name":"retain lower corner from the side","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":38,"y":800},"currentZoneId":"snap-bottom-left-compact","expected":"snap-bottom-left-compact"},
+    {"name":"small overrun clamps","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":-8,"y":400},"currentZoneId":null,"expected":"left-third"},
+    {"name":"outside horizontal tolerance","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":-9,"y":400},"currentZoneId":"left-third","expected":null},
+    {"name":"outside vertical tolerance","workArea":{"left":0,"top":0,"width":1440,"height":900},"pointer":{"x":720,"y":-9},"currentZoneId":"fill","expected":null},
+    {"name":"top on secondary display above and left","workArea":{"left":-1920,"top":-900,"width":1920,"height":900},"pointer":{"x":-1520,"y":-882},"currentZoneId":null,"expected":"snap-top-left-half"},
+    {"name":"right on secondary display below and right","workArea":{"left":1440,"top":600,"width":1280,"height":760},"pointer":{"x":2700,"y":1000},"currentZoneId":null,"expected":"right-third"},
+    {"name":"small display uses a proportional upper width","workArea":{"left":0,"top":0,"width":1000,"height":500},"pointer":{"x":141,"y":12},"currentZoneId":null,"expected":"snap-top-left-half"},
+    {"name":"small display uses a proportional corner height","workArea":{"left":0,"top":0,"width":1000,"height":500},"pointer":{"x":10,"y":111},"currentZoneId":null,"expected":"left-third"},
+    {"name":"small display uses a proportional bottom width","workArea":{"left":0,"top":0,"width":1000,"height":500},"pointer":{"x":221,"y":480},"currentZoneId":null,"expected":null}
+  ]
+}

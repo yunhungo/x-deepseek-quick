@@ -43,7 +43,7 @@ export function orderById(entries, order) {
   return [...sorted, ...remaining.values()];
 }
 
-export function mountServiceMenu(trigger, menu, providers, { onSelect, onSettings }) {
+export function mountServiceMenu(trigger, menu, providers, { onSelect, onSettings, onOpen }) {
   let catalog = new Map(providers.map((provider) => [provider.id, provider]));
   let selected = providers[0].id;
   function createItem(provider) {
@@ -83,6 +83,7 @@ export function mountServiceMenu(trigger, menu, providers, { onSelect, onSetting
   }
 
   function open() {
+    onOpen?.();
     menu.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
     items.find(({ id }) => id === selected).button.focus();
@@ -127,6 +128,7 @@ export function mountServiceMenu(trigger, menu, providers, { onSelect, onSetting
     items.forEach((item) => item.button.setAttribute('aria-checked', String(item.id === selected)));
   }
   return {
+    close,
     select,
     setOrder,
     setProviders(next, order) {

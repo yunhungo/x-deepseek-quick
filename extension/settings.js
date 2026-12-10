@@ -1,6 +1,6 @@
 /**
  * @created 2026-11-18
- * @description 配置 Chrome 扩展的聊天入口、默认服务与顺序
+ * @description 配置 Chrome 扩展的聊天入口、默认服务与窗口布局
  * @author yunhungo
  */
 import { providers } from './provider-catalog.js';
@@ -8,9 +8,24 @@ import { mountServiceSettings } from './provider-ui.js';
 import { applyAppearance } from './appearance.js';
 import { listChats, watchChats } from './api-keys.js';
 import { mountWorkspaceSettings } from './workspace-settings.js';
+import { mountLayoutSettings } from './layout-ui.js';
 
-const { theme } = await chrome.storage.local.get('theme');
+const { theme, windowLayouts } = await chrome.storage.local.get(['theme', 'windowLayouts']);
 applyAppearance(theme);
+const layoutSection = document.querySelector('#layout-settings');
+const layouts = mountLayoutSettings(layoutSection, {
+  config: windowLayouts,
+  save: (_next, update) => navigator.locks.request('windowLayouts', async () => {
+    const saved = await chrome.storage.local.get('windowLayouts');
+    const config = update(saved.windowLayouts);
+    await chrome.storage.local.set({ windowLayouts: config });
+    return config;
+  }),
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.theme) applyAppearance(changes.theme.newValue);
+  if (area === 'local' && changes.windowLayouts) layouts.setConfig(changes.windowLayouts.newValue);
+});
 const shortcut = document.querySelector('#service-shortcut');
 shortcut.textContent = '在 Chrome 中更改 ↗';
 shortcut.onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
@@ -69,6 +84,8 @@ watchChats(() => { void refresh(); });
 const requested = new URLSearchParams(location.search).get('chat');
 const selected = profiles.find(({ id }) => id === requested);
 if (selected) editChat(selected);
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.theme) applyAppearance(changes.theme.newValue);
-});
+function scrollToLayout() {
+  if (location.hash === '#layout-settings') layoutSection.scrollIntoView({ block: 'start' });
+}
+window.addEventListener('hashchange', scrollToLayout);
+scrollToLayout();

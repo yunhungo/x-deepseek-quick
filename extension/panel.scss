@@ -131,6 +131,25 @@ iframe {
 #theme-menu[hidden] {
   display: none;
 }
+#layout-menu {
+  position: absolute;
+  z-index: 12;
+  top: 47px;
+  right: var(--space);
+  max-height: calc(100% - 58px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--service-menu-rule);
+  border-radius: 14px;
+  background: var(--service-glass);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--service-menu-shadow);
+  animation: service-menu-in var(--service-duration) ease-out;
+}
+#layout-menu[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #layout-menu { animation: none; }
+}
 #theme-menu button {
   display: flex;
   align-items: center;
@@ -202,6 +221,11 @@ iframe[hidden] {
 }
 @media (max-width: 285px) {
   #toolbar .service-trigger .service-copy { display: none; }
+  #toolbar {
+    --icon: 24px;
+    gap: 1px;
+    padding-inline: 4px;
+  }
 }
 // Every toolbar glyph shares a view box, baseline and hit target.
 .ui-icon {
@@ -227,7 +251,8 @@ iframe[hidden] {
 #workspace-actions > :not([hidden]) {
   display: contents;
 }
-.icon-button[aria-pressed='true'] {
+.icon-button[aria-pressed='true'],
+.icon-button[aria-expanded='true'] {
   background: var(--hover);
   color: var(--service-focus);
 }

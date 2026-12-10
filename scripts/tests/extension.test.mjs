@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import * as windowLayout from '../../shared/window-layout.js';
 const panelOpening = await import('../../extension/panel-opening.js');
 const selection = await import('../../extension/page-selection.js');
 const authContract = await import('../../extension/auth-session.js');
@@ -19,20 +20,24 @@ const workerSource = (
   .replace(/^import .*panel-opening.js';\s*/m, '')
   .replace(/^import .*page-selection.js';\s*/m, '')
   .replace(/^import .*provider-(?:sessions|catalog|routes).js';\s*/gm, '')
-  .replace(/^import .*from '\.\/(?:api-keys|workspace-service)\.js';\s*/gm, '');
+  .replace(/^import .*from '\.\/(?:api-keys|workspace-service|window-layout)\.js';\s*/gm, '');
 const uploadSource = await readFile(
   new URL('../../extension/upload.js', import.meta.url),
   'utf8',
 );
 const panelSource = await readFile(new URL('../../extension/panel.js', import.meta.url), 'utf8');
-function worker(selectedText = '', pagePayload) {
+function worker(selectedText = '', pagePayload, send = () => {}) {
   const handlers = {},
     calls = [];
   const state = { windowsByTab: {} };
+  const local = {};
   const rules = new Map();
   const chrome = {
     storage: {
-      local: { get: async () => ({}) },
+      local: {
+        get: async () => local,
+        set: async (value) => Object.assign(local, value),
+      },
       onChanged: {
         addListener: (fn) => {
           handlers.settings = fn;
@@ -67,6 +72,10 @@ function worker(selectedText = '', pagePayload) {
       id: 'test-id',
       sendMessage: async (message) => { calls.push(['runtime', message]); },
       getURL: (path) => `chrome-extension://test-id/${path}`,
+      getContexts: async (filter) => {
+        calls.push(['contexts', filter]);
+        return filter.documentIds?.includes('floating-document') && filter.tabIds?.includes(7) ? [{ frameId: 4 }] : [];
+      },
       onMessage: {
         addListener: (fn) => {
           handlers.message = fn;
@@ -98,6 +107,7 @@ function worker(selectedText = '', pagePayload) {
       get: async (id) => ({ id, windowId: 3, url: 'https://example.com/' }),
       sendMessage: async (...args) => {
         calls.push(['send', ...args]);
+        send(...args);
         return args[1]?.type === 'page' ? { payload: pagePayload } : {};
       },
       create: async (options) => {
@@ -136,15 +146,17 @@ function worker(selectedText = '', pagePayload) {
     restorableUrl: () => null,
     chrome,
     console,
+    navigator: { locks: { request: async (_name, update) => update() } },
     URL,
     crypto,
     ...authContract,
     ...panelOpening,
     ...selection,
+    ...windowLayout,
   });
   const message = (body, sender) =>
     new Promise((resolve) => handlers.message(body, sender, resolve));
-  return { calls, handlers, message, state, rules };
+  return { calls, handlers, message, state, rules, local };
 }
 
 test('service cycling is delivered once to the owning tab and panel mode after cold start', async () => {
@@ -175,6 +187,71 @@ test('web page and DeepSeek frames cannot invoke privileged panel commands', asy
   );
   assert.equal(result.ok, false);
   assert.equal(context.calls.length, 0);
+});
+test('layout requests are limited to the floating extension frame in its owning tab', async () => {
+  const context = worker();
+  const preset = windowLayout.defaultLayoutConfig().presets[0];
+  const floatingPanel = { ...panel, url: `${panel.url}&floating=1`, frameId: 4 };
+  const command = { type: 'apply-floating-layout', preset, tabId: 99 };
+  for (const sender of [
+    { url: 'https://example.com/', tab: { id: 7 } },
+    { ...floatingPanel, url: 'https://chat.deepseek.com/' },
+    panel,
+    { ...floatingPanel, url: 'chrome-extension://test-id/controls.html' },
+    { ...floatingPanel, frameId: 0 },
+    { ...floatingPanel, tab: { id: 8 } },
+  ]) {
+    assert.equal((await context.message(command, sender)).ok, false);
+  }
+  assert.equal((await context.message({ ...command, preset: { ...preset, margin: '8' } }, floatingPanel)).ok, false);
+  assert.deepEqual(context.calls, []);
+  assert.equal((await context.message(command, floatingPanel)).ok, true);
+  assert.equal(context.calls.at(-1)[0], 'send');
+  assert.equal(context.calls.at(-1)[1], 7);
+  const [, , received, options] = context.calls.at(-1);
+  assert.equal(received.type, 'apply-floating-layout');
+  assert.deepEqual(received.preset, preset);
+  assert.equal(received.tabId, undefined);
+  assert.equal(options.frameId, 0);
+  for (const type of ['floating-layout-state', 'restore-floating-layout', 'reset-floating']) {
+    assert.equal((await context.message({ type }, floatingPanel)).ok, true);
+    assert.equal(context.calls.at(-1)[2].type, type);
+  }
+  const compact = windowLayout.defaultLayoutConfig().presets.at(-1);
+  context.local.windowLayouts = { version: 1, presets: [{ ...compact, visible: false }] };
+  assert.equal((await context.message({
+    ...command, preset: { ...compact, anchor: 'center-left' },
+  }, floatingPanel)).ok, true);
+  const preferred = context.local.windowLayouts.presets.find(({ id }) => id === 'compact-quarter');
+  assert.deepEqual(preferred, { ...compact, anchor: 'center-left', visible: false });
+});
+
+test('layout dispatch restores a missing top-frame receiver and retries the command once', async () => {
+  let dispatched = 0;
+  const context = worker('', undefined, (_tab, { type }) => {
+    if (type === 'floating-layout-state' && dispatched++ === 0) {
+      throw new Error('Could not establish connection. Receiving end does not exist.');
+    }
+  });
+  const sender = { ...panel, url: `${panel.url}&floating=1`, frameId: 4 };
+  assert.equal((await context.message({ type: 'floating-layout-state' }, sender)).ok, true);
+  assert.equal(dispatched, 2);
+  assert.deepEqual(context.calls.filter(([type]) => type === 'send').map(([, , { type }]) => type),
+    ['floating-layout-state', 'show-floating', 'floating-layout-state']);
+  assert.ok(context.calls.some(([type, details]) => type === 'inject' && details.files.includes('source.js')));
+});
+
+test('layout dispatch verifies the extension document when Chrome omits tab metadata', async () => {
+  const context = worker();
+  const url = `${panel.url}&floating=1`;
+  const sender = { id: panel.id, url, documentId: 'floating-document' };
+  assert.equal((await context.message({ type: 'floating-layout-state' }, sender)).ok, true);
+  const [, filter] = context.calls.find(([type]) => type === 'contexts');
+  assert.deepEqual(JSON.parse(JSON.stringify(filter)), {
+    contextTypes: ['TAB'], documentIds: ['floating-document'], documentUrls: [url], tabIds: [7],
+  });
+  assert.equal((await context.message({ type: 'floating-layout-state' }, { ...sender, tab: { id: 8 } })).ok, false);
+  assert.equal((await context.message({ type: 'floating-layout-state' }, { ...sender, documentId: 'unowned' })).ok, false);
 });
 test('workspace opens independently and takes its opener from the trusted panel URL', async () => {
   const context = worker();
@@ -391,14 +468,15 @@ test('install disables the global panel instead of enabling it across all websit
   assert.equal(context.calls[0][1].enabled, false);
 });
 
-const sourceScript = await readFile(
+const sourceScript = (await readFile(
   new URL('../../extension/source.js', import.meta.url),
   'utf8',
-);
+)).replace(/^import \{[\s\S]*?\} from '\.\.\/shared\/window-layout\.js';\s*/m, '');
 function sourceContext(previousHosts = []) {
   const listeners = new Map();
   let receive;
   class FakeElement {
+    addEventListener() {}
     style = {
       setProperty(name, value) {
         this[name] = value;
@@ -459,9 +537,11 @@ function sourceContext(previousHosts = []) {
   document.documentElement.clientWidth = 1200;
   document.documentElement.clientHeight = 800;
   vm.runInNewContext(sourceScript, {
+    ...windowLayout,
     window,
     document,
     Element: FakeElement,
+    CSSStyleSheet: class { replaceSync() {} },
     innerWidth: 1200,
     innerHeight: 800,
     chrome: {

@@ -92,6 +92,8 @@
         "provider-catalog.js",
         "provider-routes.js",
         "provider-ui.js",
+        "layout-ui.js",
+        "window-layout.js",
         "settings.css"
       ],
       "matches": ["http://*/*", "https://*/*"]

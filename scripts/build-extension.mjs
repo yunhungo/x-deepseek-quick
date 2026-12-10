@@ -6,7 +6,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { sourceAlias } from './source-alias.mjs';
-import { compile } from 'sass';
+import { compile, compileString } from 'sass';
 import { build } from 'vite';
 const extensionRoot = new URL('../extension/', import.meta.url);
 const output = new URL('../extension/dist/', import.meta.url);
@@ -47,7 +47,7 @@ for (const file of [
     new URL(file, output),
   );
 }
-for (const file of ['provider-routes.js', 'provider-ui.js']) {
+for (const file of ['provider-routes.js', 'provider-ui.js', 'window-layout.js', 'layout-ui.js']) {
   await cp(new URL(`../shared/${file}`, import.meta.url), new URL(file, output));
 }
 const catalog = await readFile(new URL('../shared/providers.json', import.meta.url), 'utf8');
@@ -56,25 +56,36 @@ await writeFile(new URL('provider-catalog.js', output), `export const providers 
 export const extensionVersion = ${JSON.stringify(manifest.version)};
 `);
 await writeFile(new URL('settings.css', output),
-  compile(new URL('../shared/provider-ui.scss', import.meta.url).pathname).css);
+  compileString('@use "provider-ui"; @use "layout-ui";', {
+    loadPaths: [fileURLToPath(new URL('../shared/', import.meta.url))],
+  }).css);
 const settings = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const chatSettings = await readFile(new URL('chat-settings.html', extensionRoot), 'utf8');
 await writeFile(new URL('settings.html', output), settings
   .replace('/shared/provider-ui.scss', 'settings.css')
   .replace('/src/main.ts', 'settings.js')
   .replace('</body>', `${chatSettings}\n  </body>`));
-const sourceScript = await readFile(
-  new URL('../extension/source.js', import.meta.url),
-  'utf8',
-);
+// chrome.scripting.executeScript requires a classic script, so bundle its ESM imports.
+const [sourceBundle] = await build({
+  configFile: false,
+  publicDir: false,
+  logLevel: 'warn',
+  build: {
+    lib: { entry: fileURLToPath(new URL('source.js', extensionRoot)), name: 'DSQuickSource', formats: ['iife'] },
+    target: 'chrome116',
+    minify: false,
+    write: false,
+  },
+});
+const sourceScript = sourceBundle.output.find((chunk) => chunk.type === 'chunk').code;
 const sourceStyles = compile(
   new URL('../extension/source.scss', import.meta.url).pathname,
 ).css;
 await writeFile(
   new URL('source.js', output),
   sourceScript.replace(
-    '\'__DSQUICK_SOURCE_STYLE__\'',
-    JSON.stringify(sourceStyles),
+    /(['"])__DSQUICK_SOURCE_STYLE__\1/,
+    () => JSON.stringify(sourceStyles),
   ),
 );
 for (const surface of ['panel', 'controls']) {
