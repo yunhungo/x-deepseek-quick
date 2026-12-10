@@ -11,9 +11,10 @@ import { legacyChatId } from '@/extension/workspace-service.js';
 import { historyPrefix, parseHistory, removeHistory } from '@/extension/workspace/conversation-history';
 import type { HistoryRecord } from '@/extension/workspace/conversation-history';
 import type { PageSource } from '@/extension/workspace/page-source';
+import type { ComposerQuote } from '@/extension/workspace/quote-reply';
 import './Workspace.scss';
 
-export type Draft = { text: string; files: File[] };
+export type Draft = { text: string; files: File[]; quotes?: ComposerQuote[] };
 
 const Conversation = lazy(() => import('@/extension/workspace/Conversation/Conversation'));
 type Profile = NonNullable<Awaited<ReturnType<typeof getChat>>>;
@@ -116,7 +117,7 @@ export function Workspace({ profile: initialProfile, source, history: initialHis
     setDraftRows((previous) => {
       const rows = previous.filter((row) => row.id !== session.id);
       if (draft) rows.push({ id: session.id, connection, updated: Date.now(),
-        title: draft.text.trim().slice(0, 64) || draft.files[0]?.name || '草稿' });
+        title: draft.text.trim().slice(0, 64) || draft.files[0]?.name || draft.quotes?.[0]?.text.slice(0, 64) || '草稿' });
       return rows;
     });
   }, [connection, persistedSession, session.id]);
@@ -130,7 +131,7 @@ export function Workspace({ profile: initialProfile, source, history: initialHis
     if (choice.provider === provider) setSession((current) => ({ ...current, model: choice.model, configVersion }));
   }, [configVersion, provider]);
   const rememberDraft = useCallback((draft: Draft) => {
-    if (draft.text || draft.files.length) drafts.current.set(session.id, draft);
+    if (draft.text || draft.files.length || draft.quotes?.length) drafts.current.set(session.id, draft);
     else drafts.current.delete(session.id);
   }, [session.id]);
   const selectSession = useCallback((id: string) => {

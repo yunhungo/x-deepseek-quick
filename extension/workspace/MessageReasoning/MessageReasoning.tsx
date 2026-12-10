@@ -11,13 +11,16 @@ import './MessageReasoning.scss';
 export const MessageReasoning = memo(function MessageReasoning({ text, streaming }: { text: string; streaming: boolean }) {
   const [expanded, setExpanded] = useState<boolean>();
   const open = expanded ?? streaming;
-  return <details className='message-reasoning' open={open}>
-    <summary onClick={(event) => { event.preventDefault(); setExpanded(!open); }}>
+  return <details className='message-reasoning' open={open} onToggle={(event) => {
+    const actual = event.currentTarget.open;
+    if (actual !== open) setExpanded(actual);
+  }}>
+    <summary>
       <WorkspaceIcon name='thinking' />
       <span>思考过程</span>
       {streaming && <span className='reasoning-status' role='status'>思考中…</span>}
       <WorkspaceIcon name='chevron-down' />
     </summary>
-    {open && <div className='reasoning-body'><MarkdownContent text={text} streaming={streaming} /></div>}
+    <div className='reasoning-body'><MarkdownContent text={text} streaming={streaming} /></div>
   </details>;
 });

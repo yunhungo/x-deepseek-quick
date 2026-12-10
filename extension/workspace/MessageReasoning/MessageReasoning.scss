@@ -8,10 +8,14 @@
   color: var(--muted);
   font-size: 12px;
 
+  &:has(+ :is(.message-search-activity, .message-reasoning)) { margin-block-end: 2px; }
+
   summary {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    inline-size: fit-content;
     min-block-size: 28px;
+    margin-inline-start: -7px;
     padding: 3px 7px;
     gap: 6px;
     border-radius: 9px;
@@ -30,7 +34,6 @@
 .reasoning-body {
   min-inline-size: 0;
   margin-block: 3px 9px;
-  margin-inline-start: 7px;
   padding-inline-start: 12px;
   border-inline-start: 2px solid var(--line-strong);
   color: var(--ink-secondary);

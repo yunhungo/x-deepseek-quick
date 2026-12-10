@@ -61,7 +61,7 @@ export const ThinkingControl = memo(function ThinkingControl({ profileId, connec
   return <div className='thinking-control' data-enabled={enabled}>
     <button type='button' className='thinking-toggle' aria-label={title} title={title} aria-pressed={enabled}
       disabled={disabled || !available.length} onClick={toggle}>
-      <WorkspaceIcon name='thinking' /><span>{title}</span>
+      <WorkspaceIcon name='thinking' />
     </button>
     <WorkspacePopover menu className='model-menu thinking-menu' label='思考级别' align='end'
       trigger={{ className: 'thinking-picker', 'aria-label': '选择思考级别', title: '选择思考级别', disabled,

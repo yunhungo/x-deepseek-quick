@@ -16,10 +16,10 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => server.close());
-const { createTranscript, outgoingParts, toThreadMessage, transcript } =
+const { createTranscript, outgoingParts, retryQuestionMessages, toThreadMessage, transcript } =
   await server.ssrLoadModule('/extension/workspace/chat-transcript.ts');
 const { contextMessages } = await server.ssrLoadModule('/extension/workspace/request-context.ts');
-const { parseHistory, historyPrefix } = await server.ssrLoadModule('/extension/workspace/conversation-history.ts');
+const { historyPrefix, loadHistory, parseHistory, saveHistory } = await server.ssrLoadModule('/extension/workspace/conversation-history.ts');
 const { createSearchActivity, searchActivityUpdate, searchStepsSchema } =
   await server.ssrLoadModule('/extension/workspace/search-activity.ts');
 
@@ -32,6 +32,82 @@ function stored(messages) {
   assert.ok(record);
   return record.messages;
 }
+
+test('structured quotes round-trip through live transcript, storage and thread rendering with a clean question', async (t) => {
+  const records = {};
+  Object.defineProperty(globalThis, 'chrome', { configurable: true, value: { storage: { local: {
+    get: async (key) => structuredClone(key ? { [key]: records[key] } : records),
+    set: async (items) => { Object.assign(records, structuredClone(items)); },
+  } } } });
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+    request: async (_key, callback) => callback(),
+  } });
+  t.after(() => { delete globalThis.chrome; delete navigator.locks; });
+
+  const quotes = [
+    { text: '摘录\n第二行', role: 'assistant', messageId: 'reply', prefix: '上一句 ', suffix: ' 下一句', sourceArea: 'reasoning' },
+    { text: '旧引用', role: 'user', messageId: 'earlier-question' },
+    { text: '另一段' },
+  ];
+  const parts = outgoingParts('可以展开讲讲吗？', []);
+  const incoming = [{ id: 'question', role: 'user', parts, metadata: { quotes: [
+    { ...quotes[0], text: `  ${quotes[0].text}  `, id: 'draft-only' }, ...quotes.slice(1),
+  ] } }];
+  const live = toThreadMessage(createTranscript()(incoming)[0]);
+  assert.equal(live.id, 'question');
+  assert.deepEqual(live.metadata.custom.quotes, quotes);
+  assert.deepEqual(live.content, parts);
+
+  const id = crypto.randomUUID();
+  const options = { connection: { provider: 'custom', model: 'test' }, effort: 'off', serviceTier: 'auto', webSearch: false };
+  await saveHistory('workspace', id, undefined, options, transcript(incoming));
+  const [record] = await loadHistory('workspace');
+  const [saved] = record.messages;
+  assert.equal(record.title, parts[0].text);
+  assert.deepEqual(saved.metadata.quotes, quotes);
+  assert.deepEqual(toThreadMessage(saved), live);
+});
+
+test('malformed persisted quotes are omitted while the question and legacy records remain readable', () => {
+  const invalid = [null, 'excerpt', [{ text: '   ' }], [{ text: 'x'.repeat(4001) }],
+    [{ text: 'excerpt', role: 'system' }], [{ text: 'excerpt', messageId: '' }],
+    [{ text: 'excerpt', messageId: 'x'.repeat(161) }], [{ text: 'excerpt', sourceArea: 'metadata' }],
+    [{ text: 'excerpt', prefix: 'x'.repeat(81) }], [{ text: 'excerpt', suffix: 12 }],
+    Array.from({ length: 6 }, () => ({ text: 'excerpt' }))];
+  const parts = outgoingParts('原始问题', []);
+  const legacy = { id: 'legacy', role: 'user', parts };
+  for (const quotes of invalid) {
+    const raw = { ...legacy, metadata: { createdAt: 123, quotes } };
+    const id = crypto.randomUUID();
+    const parsed = parseHistory(historyPrefix + id, {
+      id, revision: crypto.randomUUID(), updated: 123, title: '标题',
+      connection: { provider: 'custom', model: 'test' }, messages: [raw],
+    });
+    for (const message of [createTranscript()([raw])[0], parsed.messages[0]]) {
+      assert.equal(message.metadata.quotes, undefined);
+      assert.equal(message.metadata.createdAt, 123);
+      assert.deepEqual(toThreadMessage(message).content, parts);
+    }
+  }
+  assert.deepEqual(stored([legacy]), [legacy]);
+});
+
+test('retry keeps structured quotes and clean parts and clears only transient error metadata', () => {
+  const previous = { id: 'reply', role: 'assistant', parts: [{ type: 'text', text: '摘录' }] };
+  const quotes = [{ text: '摘录', role: 'assistant', messageId: previous.id, prefix: '前 ', suffix: ' 后', sourceArea: 'body' },
+    { text: '旧引用', messageId: previous.id }];
+  const parts = outgoingParts('为什么？', []);
+  const failed = { id: 'question', role: 'user', parts,
+    metadata: { createdAt: 123, quotes, failure: '请求失败', outcome: 'interrupted' } };
+  const next = retryQuestionMessages([previous, failed, { ...previous, id: 'partial' }], 1);
+  assert.deepEqual(next.map(({ id }) => id), ['reply', 'question']);
+  assert.strictEqual(next[1].metadata.quotes, quotes);
+  assert.strictEqual(next[1].parts, parts);
+  assert.equal(next[1].metadata.failure, undefined);
+  assert.equal(next[1].metadata.outcome, undefined);
+  assert.equal(next[1].metadata.createdAt, 123);
+  assert.equal(failed.metadata.failure, '请求失败');
+});
 
 test('text attachments retain original size, duplicate names and literal content through storage and preview', async () => {
   const adapter = new SimpleTextAttachmentAdapter();

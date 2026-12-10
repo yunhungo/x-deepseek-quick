@@ -35,6 +35,90 @@
   border-radius: 18px 18px 5px 18px;
   background: var(--surface-subtle);
 }
+.message-quotes {
+  display: grid;
+  justify-self: stretch;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.message-quote {
+  position: relative;
+  margin: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-inline-start: 2px solid var(--accent-line);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+
+  &:has(> .message-quote-toggle) { padding-inline-end: 28px; }
+  &[data-expanded='false'] .message-quote-text:not([data-quote-target]) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    max-block-size: 3lh;
+    overflow: hidden;
+  }
+}
+.message-quote-content, .message-quote-jump {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
+  padding: 3px 4px;
+
+  .workspace-icon { inline-size: 13px; block-size: 13px; margin-block-start: 2px; color: var(--accent-text); }
+}
+.message-quote-jump {
+  inline-size: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-block-size: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: start;
+  white-space: normal;
+  user-select: text;
+
+  > .workspace-icon:last-child { color: inherit; }
+  &:is(:hover:enabled, :focus-visible) {
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    color: var(--accent-text);
+  }
+  &:focus-visible { outline-offset: -1px; }
+}
+.message-quote-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.message-quote .message-quote-toggle {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  inline-size: 24px;
+  block-size: 24px;
+  min-block-size: 24px;
+  user-select: none;
+
+  .workspace-icon { inline-size: 12px; block-size: 12px; transition: transform 140ms ease; }
+  &[aria-expanded='true'] .workspace-icon { transform: rotate(180deg); }
+}
+@media (prefers-reduced-motion: reduce) { .message-quote-toggle .workspace-icon { transition: none; } }
+.conversation-message ::highlight(dsquick-quote-jump) {
+  background-color: color-mix(in srgb, var(--accent) 33%, transparent);
+}
+.conversation-message[data-quote-target], .conversation-message [data-quote-target] {
+  outline: 1px solid var(--accent-line);
+  outline-offset: 2px;
+  border-radius: 4px;
+  animation: quote-target-glow 1800ms ease-out both;
+}
+@keyframes quote-target-glow {
+  0%, 52% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+  100% { box-shadow: 0 0 0 3px transparent; outline-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-message[data-quote-target], .conversation-message [data-quote-target] { animation: none; }
+}
 .message-body:empty, .message-meta:empty { display: none; }
 .message-meta {
   display: flex;

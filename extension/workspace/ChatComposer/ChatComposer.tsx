@@ -5,6 +5,7 @@
  */
 import { ComposerPrimitive, useAui, useAuiEvent, useAuiState } from '@assistant-ui/react';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Ref } from 'react';
 import type { Draft } from '@/extension/workspace/Workspace/Workspace';
 import type { Connection, ServiceTier, ThinkingLevel } from '@/extension/workspace/config';
 import type { DiscoveredModel } from '@/extension/model-catalog.js';
@@ -16,6 +17,9 @@ import { SessionUsagePopover } from '@/extension/workspace/SessionUsagePopover/S
 import type { SessionUsage } from '@/extension/workspace/session-usage';
 import { StreamSpeedPopover } from '@/extension/workspace/StreamSpeedPopover/StreamSpeedPopover';
 import type { StreamSpeed } from '@/extension/workspace/stream-speed';
+import type { ComposerQuote } from '@/extension/workspace/quote-reply';
+import type { MessageQuote } from '@/extension/workspace/conversation-history';
+import { ComposerQuotes } from './ComposerQuotes';
 import './ChatComposer.scss';
 
 type Props = {
@@ -33,10 +37,13 @@ type Props = {
   connected: boolean;
   locked: boolean;
   running: boolean;
-  status: string;
   sessionUsage: SessionUsage;
   speed: StreamSpeed;
   initialDraft?: Draft;
+  quotes: ComposerQuote[];
+  onRemoveQuote: (id: string) => void;
+  onJumpQuote?: (quote: MessageQuote) => void;
+  inputRef: Ref<HTMLTextAreaElement>;
   toolbarActions: Element | null;
   onDraftChange: (draft: Draft) => void;
   onSettings: () => void;
@@ -45,8 +52,9 @@ type Props = {
   onServiceTierChange: (tier: ServiceTier) => void;
 };
 
-export const ChatComposer = memo(function ChatComposer({ profileId, connection, preferred, catalog, levels, effort, connected, locked, running, status, initialDraft, onDraftChange, toolbarActions,
-  canSearch, webSearch, onSearchChange, onSettings, onModelChange, onEffortChange, canAccelerate, serviceTier, onServiceTierChange, sessionUsage, speed }: Props) {
+export const ChatComposer = memo(function ChatComposer({ profileId, connection, preferred, catalog, levels, effort, connected, locked, running, initialDraft, onDraftChange, toolbarActions,
+  canSearch, webSearch, onSearchChange, onSettings, onModelChange, onEffortChange, canAccelerate, serviceTier, onServiceTierChange,
+  sessionUsage, speed, quotes, onRemoveQuote, onJumpQuote, inputRef }: Props) {
   const aui = useAui();
   const text = useAuiState((state) => state.composer.text);
   const attachments = useAuiState((state) => state.composer.attachments);
@@ -68,8 +76,8 @@ export const ChatComposer = memo(function ChatComposer({ profileId, connection, 
     if (saved.text) composer.setText(saved.text);
     for (const file of saved.files) void composer.addAttachment(file).catch(() => {});
   }, [aui]);
-  useEffect(() => onDraftChange({ text, files: attachments.flatMap((item) => item.file ? [item.file] : []) }),
-    [text, attachments, onDraftChange]);
+  useEffect(() => onDraftChange({ text, files: attachments.flatMap((item) => item.file ? [item.file] : []), quotes }),
+    [text, attachments, quotes, onDraftChange]);
   useLayoutEffect(() => {
     if (!toolbarActions) return;
     async function attach(file: { type: string; data?: string; text?: string; name: string }) {
@@ -88,9 +96,10 @@ export const ChatComposer = memo(function ChatComposer({ profileId, connection, 
       <div className='chat-files composer-attachments'>
         <ComposerPrimitive.Attachments>{() => <ChatAttachment removable />}</ComposerPrimitive.Attachments>
       </div>
-      <ComposerPrimitive.Input asChild aria-label='消息' placeholder='输入消息…'
+      {quotes.length > 0 && <ComposerQuotes quotes={quotes} onRemove={onRemoveQuote} onJump={onJumpQuote} />}
+      <ComposerPrimitive.Input asChild aria-label='消息' placeholder={quotes.length ? '针对引用内容提问…' : '输入消息…'}
         unstable_insertNewlineOnTouchEnter addAttachmentOnPaste={false}>
-        <textarea rows={1} />
+        <textarea ref={inputRef} rows={1} />
       </ComposerPrimitive.Input>
       <div className='composer-toolbar'>
         <ComposerPrimitive.AddAttachment multiple className='icon-control quiet-control' aria-label='添加文件' title='添加文件' disabled={locked}>
@@ -100,19 +109,18 @@ export const ChatComposer = memo(function ChatComposer({ profileId, connection, 
           aria-label='联网搜索' aria-pressed={webSearch}
           title={webSearch ? '自动联网搜索 · 点击关闭' : '开启自动联网搜索'}
           disabled={locked || !connected} onClick={() => onSearchChange(!webSearch)}>
-          <WorkspaceIcon name='globe' /><span>联网</span>
+          <WorkspaceIcon name='globe' />
         </button>}
         <ThinkingControl profileId={profileId} connection={connection} levels={levels} effort={effort}
           disabled={locked || !connected} onChange={onEffortChange} />
         {sessionUsage.replyCount > 0 && <SessionUsagePopover usage={sessionUsage} onOpenSettings={onSettings} />}
         <StreamSpeedPopover speed={speed} />
-        {(attachmentError || status) && <span className='composer-status' role='status'>{attachmentError || status}</span>}
         <div className='composer-actions'>
           <ModelMenu connection={connection} preferred={preferred} catalog={catalog} disabled={locked}
             canAccelerate={canAccelerate} serviceTier={serviceTier} onServiceTierChange={onServiceTierChange}
             onModelChange={onModelChange} />
           {running ? (
-            <ComposerPrimitive.Cancel className='icon-control composer-stop' aria-label='停止' title='停止'>
+            <ComposerPrimitive.Cancel className='icon-control composer-stop' aria-label='停止生成' title='停止生成'>
               <WorkspaceIcon name='stop' />
             </ComposerPrimitive.Cancel>
           ) : !connected ? (
@@ -124,6 +132,7 @@ export const ChatComposer = memo(function ChatComposer({ profileId, connection, 
           )}
         </div>
       </div>
+      {attachmentError && <span className='composer-status' role='status'>{attachmentError}</span>}
     </ComposerPrimitive.Root>
   );
 });

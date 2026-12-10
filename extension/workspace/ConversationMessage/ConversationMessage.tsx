@@ -12,10 +12,11 @@ import { MessageReasoning } from '@/extension/workspace/MessageReasoning/Message
 import { MessageSearchActivity } from '@/extension/workspace/MessageSearchActivity/MessageSearchActivity';
 import { MessageUsagePopover } from '@/extension/workspace/MessageUsagePopover/MessageUsagePopover';
 import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
-import type { MessageMetadata } from '@/extension/workspace/conversation-history';
+import type { MessageMetadata, MessageQuote } from '@/extension/workspace/conversation-history';
 import type { ModelPricing } from '@/extension/workspace/pricing';
 import { validatedSearchSteps } from '@/extension/workspace/search-activity';
 import { MessageCitations } from './MessageCitations';
+import { MessageQuoteCard } from './MessageQuoteCard';
 import './ConversationMessage.scss';
 
 const outcomes: Record<string, string> = { stopped: '已停止', interrupted: '回答中断', length: '已达输出上限', filtered: '回答被服务商过滤' };
@@ -25,9 +26,13 @@ type Props = {
   role: 'user' | 'assistant';
   pricing: Record<string, ModelPricing>;
   onOpenSettings: () => void;
+  onJumpQuote?: (quote: MessageQuote) => void;
 };
 
-export const ConversationMessage = memo(function ConversationMessage({ role, pricing, onOpenSettings }: Props) {
+export const ConversationMessage = memo(function ConversationMessage({ role, pricing, onOpenSettings, onJumpQuote }: Props) {
+  const messageId = useAuiState((s) => s.message.id);
+  // The transcript adapter supplies validated custom metadata.
+  const quotes = useAuiState((s) => role === 'user' ? s.message.metadata.custom.quotes as MessageMetadata['quotes'] : undefined);
   const createdAt = useAuiState((s) => s.message.metadata.custom.createdAt);
   const searchUnavailable = useAuiState((s) => s.message.metadata.custom.searchUnavailable === true);
   const contextStart = useAuiState((s) => s.message.metadata.custom.contextStart === true);
@@ -45,8 +50,11 @@ export const ConversationMessage = memo(function ConversationMessage({ role, pri
   const user = role === 'user';
 
   return <MessagePrimitive.Root className='conversation-message' role='group' aria-label={user ? '你' : '助手'}
-    data-role={role} data-settled={!running || undefined}>
+    data-role={role} data-message-id={messageId} data-settled={!running || undefined}>
     {user && <div className='chat-files message-files'><MessagePrimitive.Attachments>{() => <ChatAttachment />}</MessagePrimitive.Attachments></div>}
+    {quotes && quotes.length > 0 && <div className='message-quotes' role='group' aria-label='引用内容'>
+      {quotes.map((quote, index) => <MessageQuoteCard key={index} quote={quote} onJump={onJumpQuote} />)}
+    </div>}
     <div className='message-body'>
       {!user && <MessageSearchActivity />}
       <MessagePrimitive.Parts>

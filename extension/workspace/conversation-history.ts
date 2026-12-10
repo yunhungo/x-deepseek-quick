@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { isChatId, legacyChatId } from '@/extension/workspace-service.js';
 import { connectionSchema, serviceTierSchema, thinkingLevelSchema } from './config';
 import type { Connection, ServiceTier, ThinkingLevel } from './config';
+import { maxQuoteLength, maxQuotes } from './quote-reply';
 import { failPendingSearchSteps, hasSearchActivity, searchURLSchema, validatedSearchSteps } from './search-activity';
 
 export const historyPrefix = 'workspaceConversation:';
@@ -15,8 +16,19 @@ const fileMetadata = z.object({ dsquick: z.object({
   filename: z.string(), id: z.string().optional(), bytes: z.number().int().nonnegative().optional(), mime: z.string().optional(),
 }) });
 const tokenCount = z.number().int().nonnegative().optional().catch(undefined);
+export const messageQuoteSchema = z.object({
+  text: z.string().trim().min(1).max(maxQuoteLength),
+  role: z.enum(['user', 'assistant']).optional(),
+  messageId: z.string().min(1).max(160).optional(),
+  prefix: z.string().max(80).optional(),
+  suffix: z.string().max(80).optional(),
+  sourceArea: z.enum(['body', 'reasoning', 'quote']).optional(),
+});
+export type MessageQuote = z.infer<typeof messageQuoteSchema>;
+export const messageQuotesSchema = z.array(messageQuoteSchema).max(maxQuotes).optional().catch(undefined);
 export const messageMetadata = z.object({
   createdAt: z.number().int().positive().max(8640000000000000).optional(),
+  quotes: messageQuotesSchema,
   contextStart: z.literal(true).optional(),
   searchUnavailable: z.literal(true).optional(),
   searchRequested: z.literal(true).optional(),

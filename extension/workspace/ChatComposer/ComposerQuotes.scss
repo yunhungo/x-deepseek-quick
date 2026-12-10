@@ -1,0 +1,66 @@
+/*
+ * @created 2026-12-10
+ * @description 排列输入框上方的草稿引用和移除控件
+ * @author yunhungo
+ */
+.composer-quotes {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  max-block-size: min(28vh, 132px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  list-style: none;
+  margin: 0;
+  padding: 2px 3px;
+}
+.composer-quote {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px;
+  padding: 3px 4px;
+  border-inline-start: 2px solid var(--accent-line);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+
+  .composer-quote-remove { inline-size: 24px; block-size: 24px; min-block-size: 24px; font-size: 16px; user-select: none; }
+}
+.composer-quote-content, .composer-quote-jump {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+  padding: 0 4px;
+
+  .workspace-icon { inline-size: 13px; block-size: 13px; margin-block-start: 4px; color: var(--accent-text); }
+}
+.composer-quote-jump {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-block-size: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: start;
+  white-space: normal;
+
+  > .workspace-icon:last-child { color: inherit; }
+  &:is(:hover:enabled, :focus-visible) {
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    color: var(--accent-text);
+  }
+  &:focus-visible { outline-offset: -1px; }
+}
+.composer-quote-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin-block: 2px;
+}

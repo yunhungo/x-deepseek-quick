@@ -65,6 +65,13 @@ export function createTranscript() {
   });
 }
 
+export function retryQuestionMessages(messages: WorkspaceMessage[], questionIndex: number): WorkspaceMessage[] {
+  const question = messages[questionIndex];
+  return [...messages.slice(0, questionIndex), { ...question, metadata: {
+    ...question.metadata, failure: undefined, outcome: undefined,
+  } }];
+}
+
 // The assistant-ui text adapter adds this envelope for the model. Keep the original whitespace in previews.
 export function documentBody(text: string): string {
   const opening = /^<attachment name="[^"]*">\n/.exec(text);

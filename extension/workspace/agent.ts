@@ -17,17 +17,31 @@ import { createStreamSpeed } from './stream-speed';
 import { createSearchActivity, SearchActivityBatch, searchActivityUpdate, searchURLSchema } from './search-activity';
 import { responsesSearchStart } from './search-compatibility';
 import { createDeepSeekFileCache } from './deepseek-files';
+import { messageQuotesSchema } from './conversation-history';
+import { formatQuotedPrompt } from './quote-reply';
 
 export { createAgent };
 export type { WorkspaceMessage };
 
-function transportMessages(messages: WorkspaceMessage[], options: RequestOptions, webSearch: boolean) {
+export function transportMessages(messages: WorkspaceMessage[], options: RequestOptions, webSearch: boolean) {
   const { provider } = options.connection;
   const pageToolEnabled = options.usePageSelection && options.source !== null && supportsPageSelection(provider, options.effort);
   const hostedSearch = webSearch && webSearchMode(options.connection) === 'tool';
   const context = contextMessages(messages);
   const start = lastUserIndex(context);
-  return context.flatMap((message, index) => {
+  return context.flatMap((message, index): WorkspaceMessage[] => {
+    if (message.role === 'user' && message.metadata && 'quotes' in message.metadata) {
+      const { quotes, ...metadata } = message.metadata;
+      const validated = messageQuotesSchema.parse(quotes);
+      if (!validated?.length) return [{ ...message, metadata }];
+      const prompt = formatQuotedPrompt(validated);
+      const questionIndex = message.parts.findIndex((part) => part.type === 'text' && !part.providerMetadata?.dsquick);
+      const parts: WorkspaceMessage['parts'] = questionIndex < 0
+        ? [{ type: 'text', text: prompt }, ...message.parts]
+        : message.parts.map((part, index) => index === questionIndex && part.type === 'text'
+          ? { ...part, text: `${prompt}\n\n${part.text}` } : part);
+      return [{ ...message, metadata, parts }];
+    }
     if (message.role !== 'assistant') return [message];
     const parts = message.parts.filter((part) => {
       if (part.type === 'tool-readPage') return pageToolEnabled;

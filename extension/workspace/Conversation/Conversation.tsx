@@ -12,10 +12,9 @@ import { createTransport } from '@/extension/workspace/agent';
 import type { WorkspaceMessage } from '@/extension/workspace/agent';
 import { supportsFastMode, supportsWebSearch, thinkingLevels } from '@/extension/workspace/config';
 import type { Connection, ServiceTier, ThinkingLevel } from '@/extension/workspace/config';
-import { isThinking } from '@/extension/workspace/provider-capabilities';
 import type { DiscoveredModel } from '@/extension/model-catalog.js';
-import { saveHistory } from '@/extension/workspace/conversation-history';
-import type { HistoryRecord } from '@/extension/workspace/conversation-history';
+import { messageQuotesSchema, saveHistory } from '@/extension/workspace/conversation-history';
+import type { HistoryRecord, MessageQuote } from '@/extension/workspace/conversation-history';
 import type { Draft } from '@/extension/workspace/Workspace/Workspace';
 import type { PageSource } from '@/extension/workspace/page-source';
 import { ChatComposer } from '@/extension/workspace/ChatComposer/ChatComposer';
@@ -26,7 +25,11 @@ import { ToolActivity } from '@/extension/workspace/ToolActivity/ToolActivity';
 import { WorkspaceIcon } from '@/extension/workspace/WorkspaceIcon/WorkspaceIcon';
 import { WorkspacePopover } from '@/extension/workspace/WorkspacePopover/WorkspacePopover';
 import type { ModelPricing } from '@/extension/workspace/pricing';
-import { createTranscript, outgoingParts, toThreadMessage, transcript } from '@/extension/workspace/chat-transcript';
+import { createTranscript, outgoingParts, retryQuestionMessages, toThreadMessage, transcript } from '@/extension/workspace/chat-transcript';
+import { lastUserIndex } from '@/extension/workspace/request-context';
+import { appendQuote, maxQuotes } from '@/extension/workspace/quote-reply';
+import type { ComposerQuote } from '@/extension/workspace/quote-reply';
+import { clearQuoteJumpHighlight, jumpToQuotedSource } from '@/extension/workspace/quote-jump';
 import { aggregateSessionUsage, completedReplyUsage } from '@/extension/workspace/session-usage';
 import { failPendingSearchSteps, hasSearchActivity } from '@/extension/workspace/search-activity';
 import { createStreamSpeed } from '@/extension/workspace/stream-speed';
@@ -76,6 +79,29 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const [saveError, setSaveError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [restoredDraft] = useState(initialDraft);
+  const [quotes, setQuotes] = useState<ComposerQuote[]>(() => initialDraft?.quotes ?? []);
+  const [quoteJump, setQuoteJump] = useState<{ quote: MessageQuote } | null>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const jumpToQuote = useCallback((quote: MessageQuote) => {
+    setQuoteJump({ quote });
+  }, []);
+  useLayoutEffect(() => {
+    const transcript = transcriptRef.current;
+    if (!transcript || !quoteJump) return;
+    // The viewport must stop following the bottom before opening a collapsed source changes its height.
+    if (!jumpToQuotedSource(transcript, quoteJump.quote, () => setQuoteJump(null))) setQuoteJump(null);
+    return clearQuoteJumpHighlight;
+  }, [id, quoteJump]);
+  const addQuote = useCallback((quote: MessageQuote) => {
+    const candidate = { ...quote, id: crypto.randomUUID() };
+    setQuotes((previous) => appendQuote(previous, candidate));
+    composerInput.current?.focus({ preventScroll: true });
+  }, []);
+  const removeQuote = useCallback((id: string) => {
+    setQuotes((previous) => previous.filter((quote) => quote.id !== id));
+    composerInput.current?.focus({ preventScroll: true });
+  }, []);
   const [completedReplies, setCompletedReplies] = useState(() => completedReplyUsage(entry?.messages ?? []));
   const sessionUsage = useMemo(() => aggregateSessionUsage(completedReplies, profile.pricing), [completedReplies, profile.pricing]);
   const revision = useRef(entry?.revision);
@@ -87,7 +113,6 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const effort = levels.includes(chosenEffort) ? chosenEffort : 'off';
   const canAccelerate = supportsFastMode(connection);
   const serviceTier = canAccelerate ? chosenTier : 'auto';
-  const thinking = isThinking(effort);
   const canSearch = supportsWebSearch(connection);
   const webSearch = canSearch && searchEnabled;
   const currentRequest = useMemo(() => ({
@@ -180,7 +205,6 @@ export default function Conversation({ id, entry, connection, preferred, profile
     setNavigation({ history, onNew, onSelect, onDelete });
   }
   const latest = chat.messages.at(-1);
-  const answering = latest?.role === 'assistant' && latest.parts.some((part) => part.type === 'text' && part.text.trim());
   const receiving = latest?.role === 'assistant' && (hasSearchActivity(latest.metadata) || latest.parts.some((part) =>
     (part.type === 'text' || part.type === 'reasoning') && part.text.trim()));
   const messagesForActions = useRef(chat.messages);
@@ -205,8 +229,6 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const pageTools = latest?.parts.filter((part) => part.type === 'tool-readPage') ?? [];
   const awaitingApproval = pageTools.some((part) => part.state === 'approval-requested');
   const locked = running || awaitingApproval || saving;
-  const status = running ? (answering ? '正在回答' : thinking ? '思考中' : '等待回复')
-    : awaitingApproval ? '待确认' : saving ? '保存中' : '';
   const [renderTranscript] = useState(createTranscript);
   const visible = useMemo(() => renderTranscript(chat.messages), [chat.messages, renderTranscript]);
   const changeSearch = useCallback((enabled: boolean) => {
@@ -218,11 +240,14 @@ export default function Conversation({ id, entry, connection, preferred, profile
     setHistoryOpen(false);
     onOpenSettings();
   }, [onOpenSettings]);
-  async function sendQuestion(parts: WorkspaceMessage['parts']) {
+  async function sendQuestion(parts: WorkspaceMessage['parts'], pendingQuotes?: ComposerQuote[]) {
     if (!parts.length || !connected || locked || sending.current) return;
     sending.current = true;
     try {
-      const submitted: WorkspaceMessage = { id: crypto.randomUUID(), role: 'user', parts, metadata: { createdAt: Date.now() } };
+      const attachedQuotes = messageQuotesSchema.parse(pendingQuotes);
+      const submitted: WorkspaceMessage = { id: crypto.randomUUID(), role: 'user', parts,
+        metadata: { createdAt: Date.now(), ...(attachedQuotes?.length && { quotes: attachedQuotes }) } };
+      if (attachedQuotes?.length) setQuotes([]);
       const next = [...chat.messages, submitted];
       if (await persist(next)) await chat.sendMessage(submitted);
       else chat.setMessages(next);
@@ -251,7 +276,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
     isSendDisabled: !connected || locked,
     onNew: async (message) => {
       const text = message.content.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').trim();
-      await sendQuestion(outgoingParts(text, message.attachments ?? []));
+      await sendQuestion(outgoingParts(text, message.attachments ?? []), quotes);
     },
     onCancel: chat.stop,
     adapters,
@@ -259,18 +284,14 @@ export default function Conversation({ id, entry, connection, preferred, profile
   const updatedTimes = useMemo(() => new Map(navigation.history.map((row) => [row.id, row.updated])), [navigation.history]);
   const sidebar = { updatedTimes, locked, error: historyError, onSettings: onOpenSettings };
 
-  let lastQuestionIndex = chat.messages.length - 1;
-  while (lastQuestionIndex >= 0 && chat.messages[lastQuestionIndex].role !== 'user') lastQuestionIndex--;
+  const lastQuestionIndex = lastUserIndex(chat.messages);
   const errorText = running ? '' : chat.error?.message || latest?.metadata?.failure ||
     (incomplete === 'interrupted' ? '回复中断了。' : incomplete === 'filtered' ? '服务过滤了本轮回复。' : '');
   async function retryQuestion() {
     if (lastQuestionIndex < 0 || locked || !connected || sending.current) return;
     sending.current = true;
     try {
-      const question = chat.messages[lastQuestionIndex];
-      const next: WorkspaceMessage[] = [...chat.messages.slice(0, lastQuestionIndex), { ...question, metadata: {
-        ...question.metadata, failure: undefined, outcome: undefined,
-      } }];
+      const next = retryQuestionMessages(chat.messages, lastQuestionIndex);
       if (!await persist(next)) return;
       chat.setMessages(next);
       captureCompletedReplies(next, true);
@@ -283,7 +304,8 @@ export default function Conversation({ id, entry, connection, preferred, profile
       <HistorySwitcher current={id} history={navigation.history} toolbar={toolbarActions}
         locked={locked || Boolean(saveError)} onSelect={navigation.onSelect} onNew={navigation.onNew} />
       <ConversationSidebar profile={profile} {...sidebar} />
-      <Thread pricing={profile.pricing} onOpenSettings={onOpenSettings} toolbar={
+      <Thread pricing={profile.pricing} onOpenSettings={onOpenSettings} onQuote={addQuote} onJumpQuote={jumpToQuote} transcriptRef={transcriptRef}
+        quoteJumpActive={Boolean(quoteJump)} quoteDisabled={locked || !connected || quotes.length >= maxQuotes} toolbar={
         <header className='conversation-bar' data-tauri-drag-region>
           <WorkspacePopover open={historyOpen} onOpenChange={setHistoryOpen} className='history-popover' label='会话'
             side='bottom' trigger={{ className: 'history-open quiet-control', children: <><WorkspaceIcon name='open' />会话</> }}>
@@ -295,8 +317,9 @@ export default function Conversation({ id, entry, connection, preferred, profile
             catalog={profile.catalog} levels={levels} effort={effort} connected={connected}
             canAccelerate={canAccelerate} serviceTier={serviceTier} onServiceTierChange={setServiceTier}
             canSearch={canSearch} webSearch={webSearch} onSearchChange={changeSearch}
-            locked={locked} running={running} status={status} onSettings={onOpenSettings}
-            initialDraft={restoredDraft} onDraftChange={onDraftChange}
+            locked={locked} running={running} onSettings={onOpenSettings}
+            initialDraft={restoredDraft} onDraftChange={onDraftChange} quotes={quotes} onRemoveQuote={removeQuote} inputRef={composerInput}
+            onJumpQuote={jumpToQuote}
             onModelChange={onModelChange} onEffortChange={setEffort} sessionUsage={sessionUsage} speed={speed} />
       }>
             {pageTools.map((part) => <ToolActivity key={part.toolCallId} part={part} source={source} canRespond={!running && !saving}

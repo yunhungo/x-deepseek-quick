@@ -22,11 +22,11 @@ const server = await createServer({
 });
 after(() => server.close());
 
-const { createAgent, createTransport } = await server.ssrLoadModule('/extension/workspace/agent.ts');
+const { createAgent, createTransport, transportMessages } = await server.ssrLoadModule('/extension/workspace/agent.ts');
 const { thinkingLabel, thinkingLevels, supportsFastMode } = await server.ssrLoadModule('/extension/workspace/config.ts');
 const { supportsPageSelection } = await server.ssrLoadModule('/extension/workspace/provider-capabilities.ts');
 const { prepareAgentMessages } = await server.ssrLoadModule('/extension/workspace/request-context.ts');
-const { createTranscript, transcript, toThreadMessage } = await server.ssrLoadModule('/extension/workspace/chat-transcript.ts');
+const { createTranscript, retryQuestionMessages, transcript, toThreadMessage } = await server.ssrLoadModule('/extension/workspace/chat-transcript.ts');
 const { MessageSearchActivity } = await server.ssrLoadModule('/extension/workspace/MessageSearchActivity/MessageSearchActivity.tsx');
 const { Thread } = await server.ssrLoadModule('/extension/workspace/Thread/Thread.tsx');
 
@@ -44,7 +44,7 @@ const openai = { connection: { provider: 'openai', model: 'gpt-6-sol' }, effort:
   baseURL: 'https://example.org/v1', keyId: 'workspace', webSearch: false, serviceTier: 'auto',
   usePageSelection: true, source };
 
-test('DeepSeek Flash uploads a text attachment separately and renews a rejected file reference on retry', async (t) => {
+test('DeepSeek Flash keeps quote context outside the uploaded document and renews a rejected file reference on retry', async (t) => {
   const calls = [];
   let chatCount = 0;
   const contents = 'This attachment begins and ends here.\n';
@@ -77,7 +77,8 @@ test('DeepSeek Flash uploads a text attachment separately and renews a rejected 
       providerMetadata: { dsquick: { filename: 'note.txt', id: 'attachment-fixture' } } },
   ];
   for (let turn = 0; turn < 3; turn++) {
-    await searchChunks(transport, [{ id: `q${turn}`, role: 'user', parts: [question, document] }]);
+    await searchChunks(transport, [{ id: `q${turn}`, role: 'user', parts: turn === 0 ? [question, document] : [document],
+      metadata: { quotes: [{ text: '引用上下文', role: 'assistant', messageId: 'local-reference' }] } }]);
   }
   assert.deepEqual(calls.map(({ path }) => path), [
     '/v1/files', '/v1/messages', '/v1/messages', '/v1/files', '/v1/messages', '/v1/messages',
@@ -91,8 +92,10 @@ test('DeepSeek Flash uploads a text attachment separately and renews a rejected 
     const content = call.body.messages[0].content;
     const documents = content.filter((part) => part.type === 'document');
     assert.deepEqual(documents.map(({ source }) => source), [{ type: 'file', file_id: calls.indexOf(call) < 3 ? 'file-xr-1' : 'file-xr-2' }]);
-    assert.equal(content.find((part) => part.type === 'text').text, '看附件并联网查证');
+    const questionText = call === calls[1] ? '\n\n看附件并联网查证' : '';
+    assert.equal(content.find((part) => part.type === 'text').text, `针对以下引用内容回复：\n\n> 引用上下文${questionText}`);
     assert.ok(!JSON.stringify(call.body).includes(contents.trim()));
+    assert.ok(!JSON.stringify(call.body).includes('local-reference'));
   }
 });
 
@@ -171,6 +174,51 @@ const protocolCases = [
   { provider: 'deepseek', path: '/v1/chat/completions', canThinkWithTools: false, thinkingToggle: true },
   { provider: 'doubao', path: '/v1/chat/completions', canThinkWithTools: false, thinkingToggle: true },
 ];
+
+test('transport quote injection strips only local quote metadata and never mutates the question', () => {
+  const quotes = Object.freeze([{ text: '旧回复', role: 'assistant', messageId: 'local-reference' }]);
+  const parts = Object.freeze([{ type: 'text', text: '原因？' }]);
+  const question = Object.freeze({ id: 'question', role: 'user', parts, metadata: Object.freeze({ createdAt: 123, quotes }) });
+  const [outgoing] = transportMessages([question], openai, false);
+  assert.deepEqual(outgoing.metadata, { createdAt: 123 });
+  assert.deepEqual(outgoing.parts, [{ type: 'text', text: '针对以下引用内容回复：\n\n> 旧回复\n\n原因？' }]);
+  assert.strictEqual(question.metadata.quotes, quotes);
+  assert.equal(question.parts[0].text, '原因？');
+});
+
+for (const { provider, path } of protocolCases) {
+  test(`${provider} sends quoted context in the prompt and preserves the clean question on regeneration`, async (t) => {
+    const api = apiProviders[provider];
+    const baseURL = api.fixedBaseURL ? api.baseURL : openai.baseURL;
+    const options = { ...openai, baseURL, connection: { ...openai.connection, provider }, effort: 'off', usePageSelection: false };
+    fixtureStorage(t, { id: options.keyId, ...options.connection, baseURL: options.baseURL, secret: 'fixture-key' });
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      requests.push({ path: new URL(url).pathname, body: JSON.parse(init.body) });
+      return Response.json({ error: { message: 'fixture request captured' } }, { status: 400 });
+    });
+    const quotes = [{ text: '第一行\n第二行', role: 'assistant', messageId: 'local-reference' }, { text: '另一段' }];
+    const parts = [{ type: 'text', text: '这里是什么意思？' }];
+    const user = { id: 'question', role: 'user', parts, metadata: { quotes } };
+    const chat = new Chat({ transport: createTransport(() => options) });
+    await chat.sendMessage(user);
+    chat.messages = retryQuestionMessages(chat.messages, 0);
+    await chat.regenerate();
+
+    assert.equal(requests.length, 2);
+    const expected = '针对以下引用内容回复：\n\n> 第一行\n> 第二行\n\n> 另一段\n\n这里是什么意思？';
+    for (const request of requests) {
+      assert.equal(request.path, new URL(baseURL).pathname.replace(/\/$/, '') + path.slice('/v1'.length));
+      const { body } = request;
+      const userMessage = (body.input ?? body.messages ?? body.contents).find(({ role }) => role === 'user');
+      const content = userMessage.content ?? userMessage.parts;
+      assert.equal(typeof content === 'string' ? content : content.map(({ text }) => text).join(''), expected);
+      assert.doesNotMatch(JSON.stringify(body), /"quotes"|local-reference/);
+    }
+    assert.deepEqual(transcript(chat.messages)[0].parts, parts);
+    assert.deepEqual(chat.messages[0].metadata.quotes, quotes);
+  });
+}
 
 for (const { provider, path, canThinkWithTools, thinkingToggle } of protocolCases) {
   test(provider + ' uses its protocol parameters and exposes readPage only in supported modes', async (t) => {

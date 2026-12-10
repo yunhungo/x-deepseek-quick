@@ -7,9 +7,9 @@
   display: inline-flex;
   flex: 0 0 auto;
   align-items: stretch;
-  min-block-size: 30px;
-  block-size: 30px;
-  border-radius: 999px;
+  min-block-size: var(--composer-control);
+  block-size: var(--composer-control);
+  border-radius: var(--radius-control);
   background: transparent;
   user-select: none;
 
@@ -24,17 +24,13 @@
     background: var(--tool-selected-hover);
     color: var(--accent-text);
   }
-  .thinking-toggle { gap: 4px; padding-inline: 8px 6px; border-radius: 999px 0 0 999px; }
+  .thinking-toggle { inline-size: var(--composer-control); padding: 0; border-radius: var(--radius-control) 0 0 var(--radius-control); }
   .thinking-picker {
-    inline-size: 22px;
+    inline-size: 24px;
     padding: 0;
     padding-inline-end: 2px;
-    border-radius: 0 999px 999px 0;
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
   }
   .thinking-picker .workspace-icon { inline-size: 13px; block-size: 13px; }
 }
 .model-menu.thinking-menu { --popover-width: min(132px, calc(100vw - 20px)); }
-@media (max-width: 419px) {
-  .thinking-control .thinking-toggle { inline-size: 30px; padding: 0; }
-  .thinking-control .thinking-toggle span { display: none; }
-}

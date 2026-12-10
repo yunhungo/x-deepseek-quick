@@ -5,10 +5,11 @@
  */
 .composer-toolbar > .stream-speed-trigger {
   anchor-name: --stream-speed-anchor;
-  inline-size: 56px;
-  flex: 0 0 56px;
-  gap: 4px;
-  padding: 0 4px;
+  inline-size: 51px;
+  flex: 0 0 51px;
+  justify-content: flex-start;
+  gap: var(--composer-control-gap);
+  padding-inline: calc((var(--composer-control) - 17px) / 2) var(--composer-control-gap);
   background: transparent;
   font: 550 12px/1 var(--font-ui);
   font-variant-numeric: tabular-nums;
@@ -19,8 +20,8 @@
   &:hover:enabled { background: var(--hover); color: var(--ink); }
   &[data-state='open'] { background: var(--tool-selected); color: var(--accent-text); }
 }
-.stream-speed-pulse { inline-size: 4px; block-size: 4px; flex: 0 0 4px; border-radius: 50%; background: var(--accent); visibility: hidden; }
-[data-live] > .stream-speed-pulse { visibility: visible; animation: stream-speed-breathe 1.55s ease-in-out infinite alternate; }
+.stream-speed-pulse { display: none; order: 1; inline-size: 4px; block-size: 4px; flex: 0 0 4px; border-radius: 50%; background: var(--accent); }
+[data-live] > .stream-speed-pulse { display: block; animation: stream-speed-breathe 1.55s ease-in-out infinite alternate; }
 
 .stream-speed-panel {
   position: fixed;
@@ -99,22 +100,13 @@
 @media (prefers-reduced-motion: reduce) {
   [data-live] > .stream-speed-pulse, .speed-halo, .speed-inspection { animation: none; }
 }
-@media (max-width: 520px) {
-  .composer-toolbar:has(> .stream-speed-trigger) .search-toggle { inline-size: 30px; padding: 0; }
-  .composer-toolbar:has(> .stream-speed-trigger) .thinking-toggle { inline-size: 30px; padding: 0; }
-  .composer-toolbar:has(> .stream-speed-trigger) :is(.search-toggle, .thinking-toggle) span { display: none; }
-}
 @media (max-width: 380px) {
-  .composer-shell:has(.stream-speed-trigger) { padding-inline: 5px; }
-  .chat-composer:has(.stream-speed-trigger) { padding-inline: 5px; }
-  .composer-toolbar:has(> .stream-speed-trigger), .composer-toolbar:has(> .stream-speed-trigger) .composer-actions { gap: 3px; }
-  .composer-toolbar:has(> .stream-speed-trigger) > :is(.icon-control:first-child, .search-toggle) { flex-basis: 28px; inline-size: 28px; }
-  .composer-toolbar:has(> .stream-speed-trigger) .thinking-toggle { inline-size: 28px; }
-  .composer-toolbar:has(> .stream-speed-trigger) .thinking-picker { inline-size: 18px; }
-  .composer-toolbar:has(> .stream-speed-trigger) .model-menu-trigger { gap: 2px; font-size: 11px; }
-  .composer-toolbar:has(> .stream-speed-trigger) .model-menu-trigger > .workspace-icon { inline-size: 11px; }
-  .composer-toolbar > .stream-speed-trigger { inline-size: 46px; flex-basis: 46px; gap: 2px; font-size: 11px; }
-}
-@media (max-width: 350px) {
-  .composer-toolbar:has(> .stream-speed-trigger), .composer-toolbar:has(> .stream-speed-trigger) .composer-actions { gap: 2px; }
+  .composer-toolbar > .stream-speed-trigger {
+    inline-size: var(--composer-control);
+    flex-basis: var(--composer-control);
+    padding-inline-start: var(--composer-control-gap);
+    font-size: 11px;
+
+    small { display: none; }
+  }
 }

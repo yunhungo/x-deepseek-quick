@@ -4,13 +4,6 @@
  * @author yunhungo
  */
 .composer-toolbar > .session-usage-trigger {
-  flex: 0 0 30px;
-  inline-size: 30px;
-  padding: 0;
-  background: transparent;
-  border-radius: var(--radius-control);
-
-  .workspace-icon { inline-size: 15px; block-size: 15px; }
   &:hover:enabled { background: var(--hover); color: var(--ink); }
   &[data-state='open'] { background: var(--tool-selected); color: var(--accent-text); }
 }
