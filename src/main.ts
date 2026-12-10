@@ -9,6 +9,7 @@ import chatDialog from '@/extension/chat-settings.html?raw';
 import { mountWorkspaceSettings } from '@/extension/workspace-settings.js';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { initLayoutSettings } from './layout-settings';
 import { mountShortcutSettings } from './shortcut-settings';
 import commonProviders from '@/shared/providers.json';
 import desktopProviders from '@/src-tauri/desktop-providers.json';
@@ -18,7 +19,8 @@ const providers = [...commonProviders, ...desktopProviders];
 const isMac = /Mac/.test(navigator.platform);
 
 async function init() {
-  if (new URLSearchParams(location.search).has('picker')) {
+  const params = new URLSearchParams(location.search);
+  if (params.has('picker')) {
     document.body.className = 'picker-page';
     document.body.dataset.surface = isMac ? 'desktop' : 'system';
     const settings = document.querySelector<HTMLElement>('.settings-shell');
@@ -54,6 +56,13 @@ async function init() {
     document.body.dataset.surface = 'desktop';
     document.querySelector('.settings-titlebar-drag')?.removeAttribute('hidden');
   }
+  const layoutSection = document.querySelector<HTMLElement>('#layout-settings');
+  if (layoutSection) {
+    void initLayoutSettings(layoutSection, params.has('layout')).catch(() => {
+      const status = document.querySelector('.settings-status');
+      if (status) status.textContent = '无法读取窗口布局设置。';
+    });
+  }
   document.body.insertAdjacentHTML('beforeend', chatDialog);
   type Preferences = [string, string, string, boolean, string[], string, boolean];
   const [, shortcut, launch, registered, , pin, pinRegistered] = await invoke<Preferences>('get_service_preferences');
@@ -76,11 +85,13 @@ async function init() {
   }
   await refresh();
   async function editRequested() {
+    if (document.querySelector('dialog[open]')) return;
     const id = await invoke<string | null>('take_chat_to_edit');
-    if (!id || document.querySelector('dialog[open]')) return;
+    if (!id) return;
     const selected = (await listChats()).find((entry) => entry.id === id);
     if (selected) editChat(selected);
   }
+  document.addEventListener('close', () => void editRequested().catch(() => {}), { capture: true });
   await listen('edit-active-chat', editRequested);
   await editRequested();
 }

@@ -4,11 +4,47 @@
  * @author yunhungo
  */
 import './chat-host';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { createRoot } from 'react-dom/client';
 import { getChat } from '@/extension/api-keys.js';
 import { loadHistory } from '@/extension/workspace/conversation-history';
 import { Workspace } from '@/extension/workspace/Workspace/Workspace';
+
+if (isTauri()) {
+  const isTitleBar = (event: MouseEvent) => event.button === 0 && event.target instanceof HTMLElement &&
+    event.target.matches('.conversation-bar[data-tauri-drag-region]');
+  const capture = { capture: true };
+  let press: MouseEvent | undefined;
+  window.addEventListener('mousedown', (event) => {
+    press = undefined;
+    if (!isTitleBar(event)) return;
+    // The built-in drag-region handler would maximize on the second press.
+    event.stopPropagation();
+    if (!event.isTrusted || event.defaultPrevented || getSelection()?.type === 'Range') return;
+    event.preventDefault();
+    press = event;
+  }, capture);
+  window.addEventListener('mousemove', (event) => {
+    if (!event.isTrusted || !press) return;
+    if (!(event.buttons & 1)) {
+      press = undefined;
+      return;
+    }
+    if (Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < 4) return;
+    press = undefined;
+    void invoke('plugin:window|start_dragging').catch(() => {});
+  }, capture);
+  window.addEventListener('mouseup', (event) => {
+    press = undefined;
+    if (isTitleBar(event)) event.stopPropagation();
+  }, capture);
+  window.addEventListener('blur', () => { press = undefined; }, capture);
+  window.addEventListener('dblclick', (event) => {
+    if (!isTitleBar(event) || !event.isTrusted || event.defaultPrevented || getSelection()?.type === 'Range') return;
+    event.preventDefault();
+    void invoke('restore_window_layout').catch(() => {});
+  }, capture);
+}
 
 async function openWorkspace() {
   const id = new URLSearchParams(location.search).get('chat');

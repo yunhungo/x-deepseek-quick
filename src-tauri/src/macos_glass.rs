@@ -20,7 +20,7 @@ static EFFECT_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
 
 /// Uses NSVisualEffectView to keep the full rounded window in the compositor.
 /// Only our own material layer tree is inspected, never WebKit or page content.
-pub fn apply(window: &WebviewWindow) -> tauri::Result<()> {
+pub fn apply(window: &WebviewWindow, radius: f64) -> tauri::Result<()> {
     // SAFETY: setup runs on the AppKit main thread with a live NSWindow.
     unsafe {
         let native = window.ns_window()? as *mut AnyObject;
@@ -40,7 +40,7 @@ pub fn apply(window: &WebviewWindow) -> tauri::Result<()> {
         if layer.is_null() {
             return Ok(());
         }
-        let _: () = msg_send![layer, setCornerRadius: 20.0_f64];
+        let _: () = msg_send![layer, setCornerRadius: radius];
         let _: () = msg_send![layer, setMasksToBounds: true];
         window.set_effects(None)?;
         let _: () = msg_send![content, addSubview: &*view,

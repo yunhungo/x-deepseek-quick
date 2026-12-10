@@ -13,7 +13,7 @@ use objc2::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, ns_string};
 
 use super::{AppHandle, WebviewWindow};
-use crate::{providers::Sessions, service_menu, window_controls};
+use crate::{providers::Sessions, service_menu, window_controls, window_layout};
 use tauri::Manager;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -23,9 +23,11 @@ const HANDLE_TAG: isize = 501;
 const SETTINGS_TAG: isize = 502;
 const PIN_TAG: isize = 503;
 const RAIL_TAG: isize = 504;
+const LAYOUT_TAG: isize = 505;
 const HANDLE_SIZE: NSSize = NSSize::new(17.0, 52.0);
-const MENU_SIZE: NSSize = NSSize::new(42.0, 80.0);
+const MENU_SIZE: NSSize = NSSize::new(42.0, 116.0);
 const EDGE_INSET: f64 = 8.0;
+pub(super) const MENU_WIDTH_WITH_INSET: f64 = MENU_SIZE.width + EDGE_INSET;
 
 pub(super) fn install(app: &AppHandle, main: &WebviewWindow) -> tauri::Result<()> {
     let _ = APP.set(app.clone());
@@ -44,12 +46,20 @@ pub(super) fn install(app: &AppHandle, main: &WebviewWindow) -> tauri::Result<()
         )?;
         let settings = button(
             &rail,
-            rect(5.0, 42.0, 32.0, 32.0),
+            rect(5.0, 78.0, 32.0, 32.0),
             SETTINGS_TAG,
             ns_string!("设置"),
             sel!(showRailSettings:),
         )?;
         icon(&settings, ns_string!("gearshape"), ns_string!("⚙"));
+        let layout = button(
+            &rail,
+            rect(5.0, 42.0, 32.0, 32.0),
+            LAYOUT_TAG,
+            ns_string!("窗口布局"),
+            sel!(toggleRailLayout:),
+        )?;
+        icon(&layout, ns_string!("rectangle.split.2x2"), ns_string!("⊞"));
         let pin = button(
             &rail,
             rect(5.0, 6.0, 32.0, 32.0),
@@ -59,9 +69,11 @@ pub(super) fn install(app: &AppHandle, main: &WebviewWindow) -> tauri::Result<()
         )?;
         show_pin(&pin, app.state::<Sessions>().always_on_top());
         let _: () = msg_send![&*settings, setHidden: true];
+        let _: () = msg_send![&*layout, setHidden: true];
         let _: () = msg_send![&*pin, setHidden: true];
         let _: () = msg_send![&*handle, setNextKeyView: &*settings];
-        let _: () = msg_send![&*settings, setNextKeyView: &*pin];
+        let _: () = msg_send![&*settings, setNextKeyView: &*layout];
+        let _: () = msg_send![&*layout, setNextKeyView: &*pin];
         let _: () = msg_send![&*handle, setTitle: ns_string!("")];
 
         // Flexible left, top and bottom margins keep the rail centered at the right.
@@ -204,6 +216,10 @@ fn rail_class() -> &'static AnyClass {
                 show_settings as extern "C" fn(_, _, _),
             );
             builder.add_method(sel!(toggleRailPin:), toggle_pin as extern "C" fn(_, _, _));
+            builder.add_method(
+                sel!(toggleRailLayout:),
+                toggle_layout as extern "C" fn(_, _, _),
+            );
         }
         builder.register()
     })
@@ -268,6 +284,7 @@ fn display_menu(rail: &AnyObject, expanded: bool) {
         for (tag, hidden) in [
             (HANDLE_TAG, expanded),
             (SETTINGS_TAG, !expanded),
+            (LAYOUT_TAG, !expanded),
             (PIN_TAG, !expanded),
         ] {
             let button: *mut AnyObject = msg_send![rail, viewWithTag: tag];
@@ -310,5 +327,14 @@ extern "C" fn toggle_pin(_: &AnyObject, _: Sel, _: *mut AnyObject) {
         && let Err(error) = window_controls::toggle(app)
     {
         eprintln!("DSQuick: 无法更改窗口置顶 ({error})");
+    }
+}
+
+extern "C" fn toggle_layout(rail: &AnyObject, _: Sel, _: *mut AnyObject) {
+    if let Some(app) = APP.get() {
+        display_menu(rail, false);
+        if let Err(error) = window_layout::toggle_popover(app) {
+            eprintln!("DSQuick: 无法打开窗口布局 ({error})");
+        }
     }
 }

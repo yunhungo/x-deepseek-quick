@@ -8,6 +8,7 @@
     "allow-open-window-settings",
     "allow-window-pin-state",
     "allow-toggle-window-pin",
+    "allow-toggle-layout-popover",
     "allow-set-window-controls-expanded"
   ]
 }

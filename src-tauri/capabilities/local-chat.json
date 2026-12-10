@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "local-chat",
-  "windows": ["main", "settings"],
+  "windows": ["main"],
   "permissions": [
     {
       "identifier": "http:default",
@@ -11,6 +11,8 @@
         { "url": "http://127.0.0.1:*/*" }
       ]
     },
+    "core:window:allow-start-dragging",
+    "allow-restore-window-layout",
     "allow-edit-active-chat",
     "allow-history-modifiers-held"
   ]

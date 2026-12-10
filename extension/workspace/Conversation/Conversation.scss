@@ -30,7 +30,8 @@
   border: 0;
   user-select: none;
 }
-:root[data-embedded='true'] .conversation-bar { display: flex; }
+:root[data-embedded='true'] .conversation-bar { display: flex; pointer-events: none; }
+:root[data-embedded='true'] .conversation-bar .history-open { pointer-events: auto; }
 @media (max-width: 700px) {
   .conversation-bar { display: flex; }
 }
@@ -89,6 +90,7 @@
 }
 :root[data-embedded='true'] .conversation-transcript { --turn-space: 22px; padding-block: 10px 16px; }
 :root[data-embedded='true'] .chat-composer textarea { min-block-size: 38px; }
+@media (max-width: 380px) { .composer-shell { padding-inline: 4px; } }
 
 .composer-shell { position: sticky; z-index: 4; bottom: 0; margin-top: auto; background: var(--canvas); }
 .composer-shell::before {
