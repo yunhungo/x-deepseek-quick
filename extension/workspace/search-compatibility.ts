@@ -50,6 +50,16 @@ export function rejectsSearch(error: unknown) {
 
 const webLink = z.object({ url: searchURLSchema, title: z.string().nullish() });
 const citation = z.object({ type: z.literal('url_citation'), url_citation: webLink });
+const chatAnnotations = z.object({ annotations: z.array(z.unknown()).nullish().catch(undefined) });
+const responsesSearchItem = z.object({ type: z.literal('web_search_call'), id: z.string(), action: z.unknown() });
+
+export function responsesSearchStart(raw: unknown) {
+  // The Responses SDK emits an empty tool input and omits action from its added-item schema.
+  if (!raw || typeof raw !== 'object' || !('type' in raw) || raw.type !== 'response.output_item.added' || !('item' in raw)) return;
+  const item = responsesSearchItem.safeParse(raw.item).data;
+  if (item?.action != null) return searchActivityUpdate(item.id, 'running', item.action);
+}
+
 const searchStep = z.object({ index: z.number().int().optional().catch(undefined), calls: z.array(z.unknown()) });
 const searchCall = z.object({
   type: z.enum(deepSeekWebTools),
@@ -63,10 +73,10 @@ const searchCall = z.object({
 });
 const chatChunk = z.object({
   choices: z.array(z.object({
-    delta: z.object({
-      annotations: z.array(z.unknown()).nullish().catch(undefined),
+    delta: chatAnnotations.extend({
       server_tool_calls: z.array(z.unknown()).nullish().catch(undefined),
     }).nullish().catch(undefined),
+    message: chatAnnotations.nullish().catch(undefined),
     server_tool_event: z.object({
       type: z.enum(['call_started', 'call_completed']),
       step: z.number().int().optional().catch(undefined),
@@ -128,13 +138,13 @@ export const chatCitations: LanguageModelMiddleware = {
         if (!raw || typeof raw !== 'object') return;
         const rawChunk = raw as { choices?: unknown; usage?: unknown };
         const firstChoice = Array.isArray(rawChunk.choices) && rawChunk.choices[0] && typeof rawChunk.choices[0] === 'object'
-          ? rawChunk.choices[0] as { delta?: unknown; server_tool_event?: unknown } : undefined;
+          ? rawChunk.choices[0] as { delta?: unknown; message?: unknown; server_tool_event?: unknown } : undefined;
         const rawDelta = firstChoice?.delta && typeof firstChoice.delta === 'object'
           ? firstChoice.delta as { annotations?: unknown; server_tool_calls?: unknown } : undefined;
         const hasServerUsage = Boolean(rawChunk.usage && typeof rawChunk.usage === 'object' &&
           (rawChunk.usage as { server_tool_use?: unknown }).server_tool_use != null);
         if (!hasServerUsage && firstChoice?.server_tool_event == null &&
-          rawDelta?.annotations == null && rawDelta?.server_tool_calls == null) return;
+          firstChoice?.message == null && rawDelta?.annotations == null && rawDelta?.server_tool_calls == null) return;
         const chunk = chatChunk.safeParse(raw).data;
         const usage = chunk?.usage?.server_tool_use;
         if (usage) {
@@ -168,8 +178,7 @@ export const chatCitations: LanguageModelMiddleware = {
           }
         }
         if (updates.length) controller.enqueue({ type: 'raw', rawValue: new SearchActivityBatch(updates) });
-        if (!delta?.annotations?.length) return;
-        for (const item of delta.annotations) {
+        for (const item of [...(delta?.annotations ?? []), ...(choice?.message?.annotations ?? [])]) {
           const link = citation.safeParse(item).data?.url_citation;
           if (!link || seen.has(link.url)) continue;
           const suppliedTitle = link.title?.trim();

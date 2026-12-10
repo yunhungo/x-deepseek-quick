@@ -89,9 +89,10 @@ test('only the latest user-approved context boundary affects future requests and
 });
 
 test('cited sources remain clickable through history, and invalid or duplicate URLs are omitted', () => {
-  const source = { type: 'source-url', sourceId: 'one', title: '来源', url: 'https://example.org/source' };
+  const source = { type: 'source-url', sourceId: 'one', title: ' ', url: 'https://example.org/source' };
   const [saved] = stored([{ id: 'reply', role: 'assistant', metadata: { searchRequested: true }, parts: [
-    { type: 'text', text: '回答' }, source, { ...source, sourceId: 'two' }, { ...source, url: 'javascript:alert(1)' },
+    { type: 'text', text: '回答' }, source, { ...source, sourceId: 'two', title: ' 来源 ' },
+    { ...source, sourceId: 'three', title: '后来的标题' }, { ...source, url: 'javascript:alert(1)' },
   ] }]);
   assert.equal(saved.metadata.searchRequested, true);
   assert.deepEqual(toThreadMessage(saved).content, [
@@ -121,7 +122,7 @@ test('live snapshots reuse validated search steps as the answer changes, then se
   const second = render([{ ...live, metadata: { ...live.metadata }, parts: [{ type: 'text', text: '回答' }] }])[0];
   assert.strictEqual(first.metadata.searchSteps, second.metadata.searchSteps);
   assert.equal(first.metadata.searchSteps[0].status, 'running');
-  assert.equal(stored([live])[0].metadata.searchSteps[0].status, 'completed');
+  assert.equal(stored([live])[0].metadata.searchSteps[0].status, 'failed');
   const interrupted = { ...live, metadata: { ...live.metadata, outcome: 'interrupted' } };
   assert.equal(stored([interrupted])[0].metadata.searchSteps[0].status, 'failed');
   const id = crypto.randomUUID();
@@ -135,7 +136,7 @@ test('live snapshots reuse validated search steps as the answer changes, then se
 test('search history bounds steps, text and sources and rejects non-HTTP URLs', () => {
   const queries = ['查找'.repeat(120), ...Array.from({ length: 20 }, (_, i) => '查询' + i)];
   const sources = [{ url: 'javascript:alert(1)' }, { url: 'http:example.org' }, { url: '//example.org' },
-    ...Array.from({ length: 24 }, (_, i) => ({ url: 'https://example.org/' + i, title: '标题'.repeat(150) }))];
+    ...Array.from({ length: 40 }, (_, i) => ({ url: `https://example.org/${i}`, title: '标题'.repeat(150) }))];
   const activity = createSearchActivity();
   for (let i = 0; i < 28; i++) activity.apply([
     searchActivityUpdate('step-' + i, 'running', { type: 'search', queries, url: 'javascript:alert(1)' }, sources),
@@ -144,7 +145,7 @@ test('search history bounds steps, text and sources and rejects non-HTTP URLs', 
   assert.equal(activity.steps[0].queries.length, 8);
   assert.equal(activity.steps[0].queries[0].length, 120);
   assert.equal(activity.steps[0].url, undefined);
-  assert.equal(activity.steps[0].sources.length, 12);
+  assert.equal(activity.steps[0].sources.length, 32);
   assert(activity.steps[0].sources.every(({ url, title }) => url.startsWith('https://') && title.length === 200));
   const previous = activity.steps;
   activity.apply([searchActivityUpdate('step-0', 'running', { type: 'search', queries }, sources)]);

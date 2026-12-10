@@ -15,6 +15,7 @@ const server = await createServer({
 });
 after(() => server.close());
 const { createAgent } = await server.ssrLoadModule('/extension/workspace/agent.ts');
+const { thinkingLevels } = await server.ssrLoadModule('/extension/workspace/config.ts');
 const { supportsWebSearch } = await server.ssrLoadModule('/extension/workspace/provider-capabilities.ts');
 const citation = { title: '公告', url: 'https://example.org/news', start_index: 0, end_index: 2 };
 
@@ -23,6 +24,40 @@ function responseStream(chunks) {
     headers: { 'Content-Type': 'text/event-stream' },
   });
 }
+
+test('DeepSeek Flash Messages keeps thinking controls and sends their selection with hosted search', async (t) => {
+  const connection = { provider: 'anthropic', model: 'deepseek-flash' };
+  const requests = [];
+  assert.deepEqual(thinkingLevels(connection, [{ id: connection.model, levels: [], levelsExplicitlyEmpty: true }]),
+    ['off', 'low', 'high', 'max']);
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push({ path: new URL(url).pathname, body: JSON.parse(init.body) });
+    return responseStream([
+      { type: 'message_start', message: { id: 'msg_1', type: 'message', model: connection.model, role: 'assistant',
+        content: [], usage: { input_tokens: 1, output_tokens: 0 }, stop_reason: null, stop_sequence: null } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '回答' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } },
+      { type: 'message_stop' },
+    ]);
+  });
+  for (const effort of ['off', 'high']) {
+    const agent = await createAgent({ connection, effort, baseURL: 'https://example.org/v1', source: null,
+      serviceTier: 'auto', usePageSelection: false, webSearch: true }, 'fixture-key');
+    const result = await agent.stream({ prompt: '查一查' });
+    assert.equal(await result.text, '回答');
+  }
+  const [off, high] = requests;
+  for (const request of requests) {
+    assert.equal(request.path, '/v1/messages');
+    assert.ok(request.body.tools.some(({ type }) => type === 'web_search_20250305'));
+  }
+  assert.deepEqual(off.body.thinking, { type: 'disabled' });
+  assert.equal(off.body.output_config, undefined);
+  assert.deepEqual(high.body.thinking, { type: 'enabled', budget_tokens: 1024 });
+  assert.deepEqual(high.body.output_config, { effort: 'high' });
+});
 
 for (const provider of ['openai', 'custom', 'anthropic']) {
   for (const webSearch of [true, false]) {
@@ -151,8 +186,55 @@ test('Chat Completions search stays off for unsupported DeepSeek models and Doub
   }
 });
 
+for (const provider of ['deepseek', 'custom']) {
+  test(`${provider} Chat Completions requires a completion signal and retains real stream errors`, async (t) => {
+    const options = { ...custom, connection: { provider, model: 'deepseek-flash' }, effort: 'off' };
+    const text = { choices: [{ delta: { content: '实际回答' } }] };
+    const usage = { choices: [], usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 } };
+    const event = { server_tool_event: { type: 'call_started', step: 0,
+      call: { id: 'search-fixture', type: 'deepseek_web_search', action: { type: 'search', query: '测试' } } } };
+    const failure = { choices: [], error: { message: 'upstream generation failed', type: 'api_error' } };
+    const cases = [
+      { chunks: [event, text, usage], done: true, expected: 'other' },
+      { chunks: [text, usage], done: false, expected: 'invalid-data' },
+      { chunks: [usage], done: true, expected: 'invalid-data' },
+      { chunks: [text, { choices: [{ delta: { tool_calls: [
+        { index: 0, id: 'pending', function: { name: 'readPage', arguments: '{' } },
+      ] }, finish_reason: null }] }], done: true,
+        expected: 'invalid-data' },
+      { chunks: [text, failure], done: false, expected: 'upstream generation failed' },
+      { chunks: [text, { choices: [], error: { message: 123 } }], done: false, expected: 'validation' },
+      { chunks: [text, { type: 'message_stop' }], done: true, expected: 'validation' },
+    ];
+    const { InvalidResponseDataError, TypeValidationError } = await import('ai');
+    for (const { chunks, done, expected } of cases) {
+      const mocked = t.mock.method(globalThis, 'fetch', async () => new Response(
+        chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('') + (done ? 'data: [DONE]\n\n' : ''),
+        { headers: { 'content-type': 'text/event-stream' } },
+      ));
+      const agent = await createAgent(options, 'fixture-key');
+      const result = await agent.stream({ prompt: '请联网查询', onError() {} });
+      const parts = [];
+      for await (const part of result.fullStream) parts.push(part);
+      const errors = parts.filter(({ type }) => type === 'error').map(({ error }) => error);
+      if (expected === 'other') {
+        assert.deepEqual(errors, []);
+        assert.equal(await result.finishReason, 'other');
+        assert.equal((await result.usage).totalTokens, 8);
+        assert(parts.some((part) => part.type === 'raw' && part.rawValue.updates?.[0]?.queries?.[0] === '测试'));
+      } else if (expected === 'invalid-data') {
+        assert(errors.some((error) => InvalidResponseDataError.isInstance(error)));
+      } else if (expected === 'validation') {
+        assert(errors.some((error) => TypeValidationError.isInstance(error)));
+      } else {
+        assert(errors.some((error) => error.message === expected));
+      }
+      mocked.mock.restore();
+    }
+  });
+}
+
 test('unsupported search falls back once on the same connection and preserves normal request options', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 8, 23, 58) });
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     calls.push({ url: String(input), headers: [...new Headers(init.headers)], body: JSON.parse(init.body) });
@@ -170,7 +252,7 @@ test('unsupported search falls back once on the same connection and preserves no
   assert.deepEqual(first.headers, plain.headers);
   assert.deepEqual(first.body.web_search_options, {});
   assert.equal(plain.body.web_search_options, undefined);
-  assert.match(first.body.messages[0].content, /当前日期：2026-12-08。需要时效信息/);
+  assert.match(first.body.messages[0].content, /^用用户的语言回答。需要时效信息/);
   assert.equal(plain.body.messages[0].content, '用用户的语言回答。本轮没有联网搜索工具。需要实时资料时请说明限制，不能声称已联网查证。');
   assert.deepEqual(plain.body.messages.slice(1), first.body.messages.slice(1));
   for (const field of ['model', 'reasoning_effort', 'service_tier', 'max_completion_tokens'])

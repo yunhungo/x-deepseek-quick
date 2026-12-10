@@ -7,12 +7,13 @@ import type { CompleteAttachment, ReasoningMessagePart, SourceMessagePart, TextM
 import type { WorkspaceMessage } from './agent';
 import { historyPart, messageMetadata, settleStoredSearch } from './conversation-history';
 import type { HistoryMessage } from './conversation-history';
+import { hasSearchActivity } from './search-activity';
 
 type SavedAttachment = CompleteAttachment & { bytes?: number; storedTextSize?: boolean };
 
 function visibleMessage({ id, role, parts, metadata }: WorkspaceMessage): HistoryMessage[] {
   if (role !== 'user' && role !== 'assistant') return [];
-  const urls = new Set<string>();
+  const citations = new Map<string, Extract<HistoryMessage['parts'][number], { type: 'source-url' }>>();
   const content = parts.flatMap((part): HistoryMessage['parts'] => {
     if (part.type === 'text' && part.text.trim()) {
       if (role === 'user' && part.providerMetadata?.dsquick) {
@@ -24,11 +25,18 @@ function visibleMessage({ id, role, parts, metadata }: WorkspaceMessage): Histor
     if (role === 'assistant' && part.type === 'reasoning' && part.text.trim()) {
       return [{ type: 'reasoning', text: part.text }];
     }
-    if (role === 'assistant' && part.type === 'source-url' && !urls.has(part.url)) {
+    if (role === 'assistant' && part.type === 'source-url') {
       const parsed = historyPart.safeParse(part);
-      if (parsed.success) {
-        urls.add(part.url);
-        return [parsed.data];
+      if (parsed.success && parsed.data.type === 'source-url') {
+        const title = parsed.data.title?.trim() || undefined;
+        const first = citations.get(part.url);
+        if (first) {
+          first.title ??= title;
+          return [];
+        }
+        const source = { ...parsed.data, title };
+        citations.set(part.url, source);
+        return [source];
       }
     }
     if (role === 'user' && part.type === 'file') {
@@ -38,12 +46,12 @@ function visibleMessage({ id, role, parts, metadata }: WorkspaceMessage): Histor
     return [];
   });
   const info = messageMetadata.safeParse(metadata).data;
-  return content.length || (role === 'assistant' && info?.searchSteps?.length)
+  return content.length || (role === 'assistant' && hasSearchActivity(info))
     ? [{ id, role, parts: content, ...(info && { metadata: info }) }] : [];
 }
 
 export function transcript(messages: WorkspaceMessage[]): HistoryMessage[] {
-  return messages.flatMap(visibleMessage).map((message) => settleStoredSearch(message));
+  return messages.flatMap(visibleMessage).map(settleStoredSearch);
 }
 
 export function createTranscript() {

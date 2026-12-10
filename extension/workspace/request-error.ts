@@ -18,8 +18,19 @@ const streamError = z.object({
   statusCode: z.number().int().min(400).max(599).optional(),
 });
 
+function invalidResponse(error: unknown) {
+  return JSONParseError.isInstance(error) || InvalidResponseDataError.isInstance(error) || TypeValidationError.isInstance(error);
+}
+
 export function requestError(error: unknown, { provider }: Connection) {
   const api = APICallError.isInstance(error) ? error : undefined;
+  // The Messages SDK serializes validation failures in the initial SSE frame as HTTP 500.
+  const initialMessagesValidation = provider === 'anthropic' && api?.statusCode === 500 &&
+    api.responseHeaders?.['content-type']?.startsWith('text/event-stream') &&
+    api.responseBody?.startsWith('{"name":"AI_TypeValidationError","cause":');
+  if (invalidResponse(error) || (api?.statusCode === 200 && invalidResponse(api.cause)) || initialMessagesValidation) {
+    return '回复格式有误，请检查 API 接口是否匹配。';
+  }
   // Providers can report failures inside an HTTP 200 stream instead of rejecting the HTTP request.
   const streamed = !api && !(error instanceof Error) ? streamError.safeParse(error).data : undefined;
   const status = api?.statusCode ?? streamed?.statusCode;
@@ -59,7 +70,6 @@ export function requestError(error: unknown, { provider }: Connection) {
   if (error instanceof Error && /timeout|timed out/i.test(`${error.name} ${errorMessage}`)) return '服务响应超时，可以稍后重试。';
   if ((api && !status) || (error instanceof TypeError && /failed to fetch|fetch failed|network/i.test(errorMessage))) return '无法连接到 API 服务，请检查网络或 API 地址。';
   if (InvalidPromptError.isInstance(error) || MessageConversionError.isInstance(error)) return '本轮提问或附件无法转换为 API 请求。';
-  if (JSONParseError.isInstance(error) || InvalidResponseDataError.isInstance(error) || TypeValidationError.isInstance(error)) return '回复格式有误，请检查 API 接口是否匹配。';
   if (EmptyResponseBodyError.isInstance(error)) return '服务返回了空回复。';
   return '请求失败，未取得明确的错误原因。';
 }

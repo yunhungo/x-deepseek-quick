@@ -41,6 +41,7 @@ export const ConversationMessage = memo(function ConversationMessage({ role, pri
   const info = useAuiState((s) => role === 'assistant' && s.message.status?.type !== 'running'
     ? s.message.metadata.custom as MessageMetadata : emptyMetadata);
   const copied = useAuiState((s) => s.message.isCopied);
+  const hasAnswer = useAuiState((s) => s.message.content.some((part) => part.type === 'text' && Boolean(part.text.trim())));
   const user = role === 'user';
 
   return <MessagePrimitive.Root className='conversation-message' role='group' aria-label={user ? '你' : '助手'}
@@ -58,7 +59,7 @@ export const ConversationMessage = memo(function ConversationMessage({ role, pri
         return <MarkdownContent text={part.text} streaming={part.status.type === 'running'} />;
       }}
     </MessagePrimitive.Parts></div>
-    {!user && <MessageCitations />}
+    {!user && hasAnswer && <MessageCitations />}
     <footer className='message-meta'>
       {typeof createdAt === 'number' && <ChatTime value={createdAt} />}
       {searchUnavailable && <span>当前接口不支持搜索，本条为普通回复</span>}
@@ -66,10 +67,10 @@ export const ConversationMessage = memo(function ConversationMessage({ role, pri
       {contextStart && <span>上下文从此开始</span>}
       {typeof outcome === 'string' && <span>{outcomes[outcome]}</span>}
       {!user && !running && <ActionBarPrimitive.Root className='message-actions' hideWhenRunning>
-        <ActionBarPrimitive.Copy className='message-copy icon-control quiet-control'
+        {hasAnswer && <ActionBarPrimitive.Copy className='message-copy icon-control quiet-control'
           aria-label={copied ? '已复制' : '复制回复'} title={copied ? '已复制' : '复制回复'}>
           <WorkspaceIcon name={copied ? 'check' : 'copy'} />
-        </ActionBarPrimitive.Copy>
+        </ActionBarPrimitive.Copy>}
         <MessageUsagePopover info={info} pricing={pricing} onOpenSettings={onOpenSettings} />
       </ActionBarPrimitive.Root>}
     </footer>

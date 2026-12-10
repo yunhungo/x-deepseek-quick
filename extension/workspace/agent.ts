@@ -14,8 +14,9 @@ import { supportsPageSelection, webSearchMode } from './provider-capabilities';
 import { createAgent } from './tool-loop-agent';
 import type { RequestOptions, WorkspaceMessage } from './tool-loop-agent';
 import { createStreamSpeed } from './stream-speed';
+import { createSearchActivity, SearchActivityBatch, searchActivityUpdate, searchURLSchema } from './search-activity';
+import { responsesSearchStart } from './search-compatibility';
 import { createDeepSeekFileCache } from './deepseek-files';
-import { createSearchActivity, SearchActivityBatch, searchActivityUpdate } from './search-activity';
 
 export { createAgent };
 export type { WorkspaceMessage };
@@ -73,12 +74,15 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
         const activity = createSearchActivity(messageOptions.trigger !== 'regenerate-message' && previous?.role === 'assistant'
           ? previous.metadata?.searchSteps : undefined);
         let published = activity.steps;
-        function activityMetadata() {
-          if (activity.steps === published) return;
+        let reportedSearch = false;
+        function activityMetadata(evidence = false) {
+          const stepsChanged = activity.steps !== published;
+          if (!stepsChanged && (!evidence || reportedSearch)) return;
+          reportedSearch = true;
           published = activity.steps;
-          return { searchRequested: true as const, searchSteps: published };
+          return { searchRequested: true as const, ...(stepsChanged && { searchSteps: published }) };
         }
-        return await new DirectChatTransport({
+        const stream = await new DirectChatTransport({
           agent: await createAgent({ ...options, webSearch, deepSeekFileCache }, connection.apiKey, () => {
             unavailable = true;
             rejected = { scope, until: Date.now() + 5 * 60_000 };
@@ -105,13 +109,19 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
               return { ...reset, createdAt: startedAt, model, provider, effort: options.effort };
             }
             if (part.type === 'text-delta' || part.type === 'reasoning-delta') speedRun?.delta(part.text);
-            if (part.type === 'text-delta' && part.text) activity.settle('completed');
             if (part.type === 'abort' || part.type === 'error') {
               finishSpeed();
-              activity.settle('failed');
+              activity.finish();
             }
-            if (part.type === 'raw' && part.rawValue instanceof SearchActivityBatch) activity.apply(part.rawValue.updates);
-            if (searchMode === 'tool' && 'toolName' in part && part.toolName === 'web_search') {
+            if (webSearch && !unavailable && part.type === 'raw') {
+              if (part.rawValue instanceof SearchActivityBatch) activity.apply(part.rawValue.updates);
+              else if (options.connection.provider === 'openai') {
+                const update = responsesSearchStart(part.rawValue);
+                if (update) activity.apply([update]);
+              }
+            }
+            if (webSearch && !unavailable && options.connection.provider === 'openai' && searchMode === 'tool' &&
+                'toolName' in part && part.toolName === 'web_search') {
               const update = part.type === 'tool-input-start' ? searchActivityUpdate(part.id, 'running', undefined)
                 : part.type === 'tool-call' ? searchActivityUpdate(part.toolCallId, 'running', part.input)
                 : part.type === 'tool-result' ? searchActivityUpdate(part.toolCallId, 'completed', part.output,
@@ -120,7 +130,7 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
               if (update) activity.apply([update]);
             }
             if (part.type === 'finish-step') {
-              activity.settle(part.finishReason === 'error' || part.finishReason === 'content-filter' ? 'failed' : 'completed');
+              activity.finish();
               sawStep = true;
               const step = requestUsage(part.usage, options.connection.provider);
               for (const field of usageFields) {
@@ -130,15 +140,15 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
               else reportedTotal = (reportedTotal ?? 0) + step.totalTokens;
               if (step.outputTokens === undefined) completeOutput = false;
               const search = part.providerMetadata?.dsquick;
-              if (searchMode === 'deepseek' && search?.searchRequested === true) {
+              if (webSearch && !unavailable && search?.searchRequested === true) {
                 const count = tokenCount(search.searchCalls);
                 if (count !== undefined) searchCalls = tokenCount((searchCalls ?? 0) + count);
-                return { searchRequested: true as const, ...(searchCalls !== undefined && { searchCalls }), ...activityMetadata() };
+                const metadata = activityMetadata(true);
+                return count !== undefined ? { ...metadata, searchCalls } : metadata;
               }
             }
             if (part.type === 'finish') {
-              activity.settle(signal?.aborted || part.finishReason === 'error' || part.finishReason === 'content-filter'
-                ? 'failed' : 'completed');
+              activity.finish();
               const usage = requestUsage(part.totalUsage, options.connection.provider);
               if (sawStep) usage.totalTokens = completeTotals ? reportedTotal : undefined;
               const tokens: Partial<Record<UsageField, number>> = {};
@@ -150,10 +160,36 @@ export function createTransport(currentOptions: () => RequestOptions, speed = cr
                 durationMs: Math.max(0, Date.now() - startedAt) };
             }
             if (unavailable && part.type === 'start-step') return { searchUnavailable: true as const };
-            return activityMetadata();
+            const citation = webSearch && !unavailable && part.type === 'source' && part.sourceType === 'url' &&
+              searchURLSchema.safeParse(part.url).success;
+            return activityMetadata(citation);
           },
           onError: (error) => requestError(error, options.connection),
         }).sendMessages({ ...messageOptions, messages: transportMessages(messageOptions.messages, options, webSearch) });
+        // Some SDK transport failures reject a stream read instead of emitting an error part.
+        const reader = stream.getReader();
+        return new ReadableStream({
+          async pull(controller) {
+            try {
+              const result = await reader.read();
+              if (!result.done) controller.enqueue(result.value);
+              else {
+                reader.releaseLock();
+                controller.close();
+              }
+            } catch (error) {
+              reader.releaseLock();
+              finishSpeed();
+              controller.error(signal?.aborted ? error : new Error(requestError(error, options.connection)));
+            }
+          },
+          async cancel(reason) {
+            try { await reader.cancel(reason); } finally {
+              reader.releaseLock();
+              finishSpeed();
+            }
+          },
+        });
       } catch (error) {
         finishSpeed();
         if (messageOptions.abortSignal?.aborted) throw error;

@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { isChatId, legacyChatId } from '@/extension/workspace-service.js';
 import { connectionSchema, serviceTierSchema, thinkingLevelSchema } from './config';
 import type { Connection, ServiceTier, ThinkingLevel } from './config';
-import { searchURLSchema, settleSearchSteps, validatedSearchSteps } from './search-activity';
+import { failPendingSearchSteps, hasSearchActivity, searchURLSchema, validatedSearchSteps } from './search-activity';
 
 export const historyPrefix = 'workspaceConversation:';
 const fileMetadata = z.object({ dsquick: z.object({
@@ -64,7 +64,7 @@ const historyMessage = z.object({
   role: z.enum(['user', 'assistant']),
   parts: z.array(historyPart),
   metadata: messageMetadata.optional(),
-}).refine(({ role, parts, metadata }) => parts.length > 0 || (role === 'assistant' && Boolean(metadata?.searchSteps?.length)));
+}).refine(({ role, parts, metadata }) => parts.length > 0 || (role === 'assistant' && hasSearchActivity(metadata)));
 const historyRecord = z.object({
   id: z.uuid(),
   profileId: z.string().refine(isChatId).default(legacyChatId),
@@ -82,21 +82,17 @@ export type HistoryRecord = z.infer<typeof historyRecord>;
 export type HistoryMessage = z.infer<typeof historyMessage>;
 export type MessageMetadata = z.infer<typeof messageMetadata>;
 
-export function settleStoredSearch(message: HistoryMessage, interrupted = false): HistoryMessage {
+export function settleStoredSearch(message: HistoryMessage): HistoryMessage {
   const metadata = message.metadata;
-  if (!metadata?.searchSteps) return message;
-  const steps = metadata.searchSteps;
-  const { outcome, failure } = metadata;
-  const failed = interrupted || failure || outcome === 'stopped' || outcome === 'interrupted' || outcome === 'filtered';
-  const searchSteps = settleSearchSteps(steps, failed ? 'failed' : 'completed');
-  return searchSteps === steps ? message : { ...message, metadata: { ...metadata, searchSteps } };
+  const searchSteps = failPendingSearchSteps(metadata?.searchSteps);
+  return searchSteps === metadata?.searchSteps ? message : { ...message, metadata: { ...metadata, searchSteps } };
 }
 
 export function parseHistory(key: string, value: unknown) {
   if (!key.startsWith(historyPrefix)) return;
   const record = historyRecord.safeParse(value).data;
   if (record && key === `${historyPrefix}${record.id}`)
-    return { ...record, messages: record.messages.map((message) => settleStoredSearch(message, true)) };
+    return { ...record, messages: record.messages.map(settleStoredSearch) };
 }
 
 export async function loadHistory(profileId: string) {
@@ -120,7 +116,7 @@ export async function saveHistory(profileId: string, id: string, revision: strin
       (attachment?.type === 'file' ? attachment.filename : attachment?.type === 'text' ? attachment.providerMetadata?.dsquick.filename : undefined) ?? '';
     const title = Array.from(first.trim().replace(/\s+/g, ' ')).slice(0, 42).join('') || '新对话';
     const record = historyRecord.parse({ id, profileId, revision: crypto.randomUUID(), title, ...options,
-      messages: messages.map((message) => settleStoredSearch(message)), updated: Date.now() });
+      messages: messages.map(settleStoredSearch), updated: Date.now() });
     await chatStore().set({ [key]: record });
     return record;
   });

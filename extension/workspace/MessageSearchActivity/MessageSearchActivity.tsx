@@ -14,24 +14,24 @@ const emptySteps: readonly SearchActivityStep[] = [];
 const names = { search: '联网检索', open_page: '打开网页', find_in_page: '页内查找', read_link: '阅读网页' };
 const icons = { search: 'search', open_page: 'page', find_in_page: 'search', read_link: 'link' } as const;
 
-function activeLabel(step: SearchActivityStep | undefined) {
-  if (step?.kind === 'search' && step.queries?.length) {
+function activeLabel(step: SearchActivityStep) {
+  if (step.kind === 'search' && step.queries?.length) {
     const { queries } = step;
     return `正在搜索「${queries[0]}」${queries.length > 1 ? `等 ${queries.length} 项` : ''}`;
   }
-  if (step?.kind === 'find_in_page') return step.pattern ? `正在页内查找「${step.pattern}」` : '正在页内查找';
-  if (step?.url) return `正在阅读 ${searchHostname(step.url)}`;
+  if (step.kind === 'find_in_page') return step.pattern ? `正在页内查找「${step.pattern}」` : '正在页内查找';
+  if (step.url) return `正在阅读 ${searchHostname(step.url)}`;
   return '正在联网检索';
 }
 
 export const MessageSearchActivity = memo(function MessageSearchActivity() {
   const steps = useAuiState((s) => validatedSearchSteps(s.message.metadata.custom.searchSteps)) ?? emptySteps;
-  const active = useAuiState((s) => s.message.status?.type === 'running' &&
-    !s.message.content.some((part) => part.type === 'text' && Boolean(part.text.trim())));
+  const reportedSearch = useAuiState((s) => s.message.metadata.custom.searchRequested === true);
+  const running = useAuiState((s) => s.message.status?.type === 'running');
+  const hasAnswer = useAuiState((s) => s.message.content.some((part) => part.type === 'text' && Boolean(part.text.trim())));
   const [manualOpen, setManualOpen] = useState<boolean>();
-  const open = manualOpen ?? active;
   const { sources, summary, current } = useMemo(() => {
-    const sources = mergeSearchSources(steps.flatMap((step) => step.sources ?? []), 24 * 12);
+    const sources = mergeSearchSources(steps.flatMap((step) => step.sources ?? []), Number.POSITIVE_INFINITY);
     const completed = steps.filter((step) => step.status === 'completed');
     const searches = completed.filter((step) => step.kind === 'search').length;
     const pages = new Set(completed.filter((step) => step.kind === 'read_link' || step.kind === 'open_page')
@@ -45,8 +45,10 @@ export const MessageSearchActivity = memo(function MessageSearchActivity() {
     for (const step of steps) if (step.status === 'running') current = step;
     return { sources, summary, current };
   }, [steps]);
-  if (!steps.length) return null;
-  const label = active ? activeLabel(current) : summary;
+  if (!reportedSearch && !steps.length) return null;
+  const active = running && current !== undefined;
+  const open = manualOpen ?? (running && steps.length > 0 && (active || !hasAnswer));
+  const label = running && current ? activeLabel(current) : summary;
   return <details className='message-search-activity' open={open} data-live={active || undefined}>
     <summary title={label} onClick={(event) => { event.preventDefault(); setManualOpen(!open); }}>
       <WorkspaceIcon name='globe' />
@@ -54,7 +56,7 @@ export const MessageSearchActivity = memo(function MessageSearchActivity() {
       <WorkspaceIcon name='chevron-down' />
     </summary>
     <div className='search-activity-body'>
-      <ol className='search-activity-steps' aria-label='联网步骤'>
+      {steps.length ? <ol className='search-activity-steps' aria-label='联网步骤'>
         {steps.map((step) => <li key={step.id} data-status={step.status}>
           <WorkspaceIcon name={icons[step.kind]} />
           <div className='search-step-content'>
@@ -71,9 +73,9 @@ export const MessageSearchActivity = memo(function MessageSearchActivity() {
             {step.status === 'running' ? '进行中' : step.status === 'failed' ? '未完成' : `${step.sources?.length} 条`}
           </span> : null}
         </li>)}
-      </ol>
+      </ol> : <span>服务未提供步骤详情</span>}
       {sources.length > 0 && <div className='search-activity-sources'>
-        <p>检索来源</p>
+        <p>检索来源 · {sources.length}</p>
         <ul aria-label='检索来源'>
           {sources.map(({ url, title, siteName }) => <li key={url}>
             <a href={url} target='_blank' rel='noopener noreferrer' title={title ?? url}>

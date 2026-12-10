@@ -5,6 +5,7 @@
  */
 import type { ModelMessage } from 'ai';
 import { z } from 'zod';
+import { chatStore } from '@/extension/chat-host.js';
 import { documentBody } from './chat-transcript';
 
 const attachmentMetadata = z.object({ filename: z.string().min(1) });
@@ -12,6 +13,11 @@ const fileReceipt = z.object({ id: z.string().min(1), expires_at: z.number().int
 const unavailableFile = z.object({ error: z.object({ code: z.literal('file_reference_unavailable') }) });
 type FileReceipt = z.infer<typeof fileReceipt>;
 const filesBeta = 'files-api-2025-04-14';
+const receiptStoreKey = 'deepSeekFileReceipts:v1';
+const maxReceipts = 50;
+const receiptEntries = z.record(z.string(), z.unknown());
+const digestPattern = /^[a-f0-9]{64}$/;
+const pendingLocks = new Map<string, Promise<unknown>>();
 
 const textDocument = z.looseObject({
   type: z.literal('document'),
@@ -47,29 +53,95 @@ export function deepSeekDocumentMessages(messages: ModelMessage[]): ModelMessage
   });
 }
 
-export function createDeepSeekFileCache() {
-  let connection: { baseURL: string; apiKey: string; files: Map<string, FileReceipt> } | undefined;
-  return (baseURL: string, apiKey: string) => {
-    if (connection?.baseURL !== baseURL || connection.apiKey !== apiKey) {
-      connection = { baseURL, apiKey, files: new Map() };
+async function sha256(value: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function withLock<T>(name: string, run: () => Promise<T>): Promise<T> {
+  if (globalThis.navigator?.locks) return navigator.locks.request(name, run);
+  const result = (pendingLocks.get(name) ?? Promise.resolve()).then(run);
+  const tail = result.catch(() => undefined);
+  pendingLocks.set(name, tail);
+  return result.finally(() => {
+    if (pendingLocks.get(name) === tail) pendingLocks.delete(name);
+  });
+}
+
+function pruneReceipts(files: Map<string, FileReceipt>) {
+  const cutoff = Date.now() + 5000;
+  for (const [key, receipt] of files) {
+    if (receipt.expires_at * 1000 <= cutoff) files.delete(key);
+  }
+  for (const key of files.keys()) {
+    if (files.size <= maxReceipts) break;
+    files.delete(key);
+  }
+}
+
+function updateStoredReceipts(update?: (files: Map<string, FileReceipt>) => void) {
+  return withLock(receiptStoreKey, async () => {
+    try {
+      const store = chatStore();
+      const raw: unknown = (await store.get(receiptStoreKey))[receiptStoreKey];
+      const files = new Map<string, FileReceipt>();
+      for (const [key, value] of Object.entries(receiptEntries.safeParse(raw).data ?? {})) {
+        const receipt = fileReceipt.safeParse(value).data;
+        if (digestPattern.test(key) && receipt) files.set(key, receipt);
+      }
+      update?.(files);
+      pruneReceipts(files);
+      const next = Object.fromEntries(files);
+      let saved = JSON.stringify(raw ?? {}) === JSON.stringify(next);
+      if (!saved) saved = await store.set({ [receiptStoreKey]: next }).then(() => true, () => false);
+      return { files, saved };
+    } catch {
+      return undefined;
     }
-    return connection.files;
+  });
+}
+
+export function createDeepSeekFileCache() {
+  const memory = new Map<string, FileReceipt>();
+  return {
+    async get(key: string) {
+      pruneReceipts(memory);
+      const stored = await updateStoredReceipts();
+      return memory.get(key) ?? stored?.files.get(key);
+    },
+    async set(key: string, receipt: FileReceipt) {
+      const stored = await updateStoredReceipts((files) => {
+        files.delete(key);
+        files.set(key, receipt);
+      });
+      memory.delete(key);
+      if (!stored?.saved) memory.set(key, receipt);
+      pruneReceipts(memory);
+    },
+    async evict(rejected: ReadonlyMap<string, string>) {
+      const remove = (files: Map<string, FileReceipt>) => {
+        for (const [key, id] of rejected) {
+          // A concurrent request can already have replaced this receipt.
+          if (files.get(key)?.id === id) files.delete(key);
+        }
+      };
+      remove(memory);
+      await updateStoredReceipts(remove);
+    },
   };
 }
 
 type FileCache = ReturnType<typeof createDeepSeekFileCache>;
 
 export function deepSeekFilesFetch(fetch: typeof globalThis.fetch, baseURL: string, apiKey: string, cache: FileCache): typeof globalThis.fetch {
-  const files = cache(baseURL, apiKey);
-  const filesURL = new URL(baseURL.replace(/\/$/, '') + '/files');
+  const endpoint = new URL(baseURL);
+  const normalizedBaseURL = endpoint.origin + endpoint.pathname.replace(/\/+$/, '');
+  const filesURL = new URL(`${normalizedBaseURL}/files`);
   if (filesURL.origin === 'https://api.deepseek.com') filesURL.pathname = '/files';
+  let namespace: Promise<string> | undefined;
 
   async function upload(filename: string, text: string, signal?: AbortSignal | null) {
     signal?.throwIfAborted();
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([filename, text])));
-    const key = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    const existing = files.get(key);
-    if (existing && existing.expires_at * 1000 > Date.now() + 5000) return existing.id;
     const form = new FormData();
     form.append('purpose', 'user_data');
     form.append('expires_after[anchor]', 'created_at');
@@ -86,42 +158,53 @@ export function deepSeekFilesFetch(fetch: typeof globalThis.fetch, baseURL: stri
     if (!receipt.success || receipt.data.expires_at * 1000 <= Date.now()) {
       throw new Error(`附件「${filename}」没有取得有效的文件编号。`);
     }
-    files.delete(key);
-    if (files.size >= 20) {
-      const first = files.keys().next().value;
-      if (first !== undefined) files.delete(first);
-    }
-    files.set(key, receipt.data);
-    return receipt.data.id;
+    return receipt.data;
   }
 
   return async (input, init) => {
     if (typeof init?.body !== 'string') return fetch(input, init);
-    const request = messagesRequest.parse(JSON.parse(init.body));
-    let replaced = false;
-    for (const message of request.messages) {
-      if (message.role !== 'user' || !Array.isArray(message.content)) continue;
-      for (const [index, part] of message.content.entries()) {
-        if (part.type !== 'document') continue;
-        const file = textDocument.safeParse(part);
-        if (!file.success) continue;
-        const filename = file.data.title || 'attachment.txt';
-        const fileId = await upload(filename, file.data.source.data, init.signal);
-        message.content[index] = { ...file.data, source: { type: 'file', file_id: fileId } };
-        replaced = true;
+    const { body, signal } = init;
+
+    async function send(rejected?: ReadonlyMap<string, string>) {
+      const request = messagesRequest.parse(JSON.parse(body));
+      const used = new Map<string, string>();
+      for (const message of request.messages) {
+        if (message.role !== 'user' || !Array.isArray(message.content)) continue;
+        for (const [index, part] of message.content.entries()) {
+          const file = textDocument.safeParse(part).data;
+          if (!file) continue;
+          signal?.throwIfAborted();
+          const filename = file.title || 'attachment.txt';
+          const text = file.source.data;
+          const key = await sha256(JSON.stringify([normalizedBaseURL, await (namespace ??= sha256(apiKey)), filename, text]));
+          const fileId = used.get(key) ?? await withLock(`${receiptStoreKey}:${key}`, async () => {
+            const existing = await cache.get(key);
+            signal?.throwIfAborted();
+            if (existing && existing.id !== rejected?.get(key)) return existing.id;
+            const receipt = await upload(filename, text, signal);
+            await cache.set(key, receipt);
+            return receipt.id;
+          });
+          used.set(key, fileId);
+          message.content[index] = { ...file, source: { type: 'file', file_id: fileId } };
+        }
       }
+      if (!used.size) return { response: await fetch(input, init) };
+      signal?.throwIfAborted();
+      const headers = new Headers(init?.headers);
+      const betas = new Set(headers.get('anthropic-beta')?.split(',').map((beta) => beta.trim()).filter(Boolean));
+      betas.add(filesBeta);
+      headers.set('anthropic-beta', Array.from(betas).join(','));
+      const response = await fetch(input, { ...init, headers, body: JSON.stringify(request) });
+      if (response.ok || !unavailableFile.safeParse(await response.clone().json().catch(() => null)).success) return { response };
+      // The error can omit the failing ID, so invalidate only the receipts sent in this request.
+      await cache.evict(used);
+      return { response, rejected: used };
     }
-    if (!replaced) return fetch(input, init);
-    const headers = new Headers(init.headers);
-    const betas = new Set(headers.get('anthropic-beta')?.split(',').map((beta) => beta.trim()).filter(Boolean));
-    betas.add(filesBeta);
-    headers.set('anthropic-beta', Array.from(betas).join(','));
-    const response = await fetch(input, { ...init, headers, body: JSON.stringify(request) });
-    if (response.status === 400 && unavailableFile.safeParse(
-      await response.clone().json().catch(() => null),
-    ).success) {
-      files.clear();
-    }
-    return response;
+
+    const first = await send();
+    if (!first.rejected) return first.response;
+    await first.response.body?.cancel().catch(() => undefined);
+    return (await send(first.rejected)).response;
   };
 }

@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 const maxSteps = 24;
 const maxQueries = 8;
-const maxSources = 12;
+const maxSources = 32;
 const kinds = z.enum(['search', 'open_page', 'find_in_page', 'read_link']);
 const statuses = z.enum(['running', 'completed', 'failed']);
 export const searchURLSchema = z.string().max(2048).regex(/^https?:\/\//i).pipe(z.url({ protocol: /^https?$/ }));
@@ -30,7 +30,6 @@ export const searchStepsSchema = z.array(searchActivityStepSchema).max(maxSteps)
 export type SearchActivityStep = z.infer<typeof searchActivityStepSchema>;
 export type SearchSource = z.infer<typeof sourceSchema>;
 export type SearchActivityUpdate = Omit<SearchActivityStep, 'kind'> & { kind?: SearchActivityStep['kind'] };
-type SettledStatus = Exclude<SearchActivityStep['status'], 'running'>;
 
 const validatedSteps = new WeakMap<object, SearchActivityStep[] | undefined>();
 
@@ -44,9 +43,13 @@ export function validatedSearchSteps(value: unknown) {
   return parsed;
 }
 
-export function settleSearchSteps(steps: SearchActivityStep[] | undefined, status: SettledStatus) {
+export function failPendingSearchSteps(steps: SearchActivityStep[] | undefined) {
   if (!steps?.some((step) => step.status === 'running')) return steps;
-  return steps.map((step) => step.status === 'running' ? { ...step, status } : step);
+  return steps.map((step): SearchActivityStep => step.status === 'running' ? { ...step, status: 'failed' } : step);
+}
+
+export function hasSearchActivity(metadata: { searchRequested?: true; searchSteps?: SearchActivityStep[] } | undefined) {
+  return metadata?.searchRequested === true || Boolean(metadata?.searchSteps?.length);
 }
 
 function shortText(value: unknown, limit: number) {
@@ -146,9 +149,9 @@ export function createSearchActivity(initial?: SearchActivityStep[]) {
         pending = snapshot.some((step) => step.status === 'running');
       }
     },
-    settle(status: SettledStatus) {
+    finish() {
       if (!pending) return;
-      snapshot = settleSearchSteps(snapshot, status) ?? snapshot;
+      snapshot = failPendingSearchSteps(snapshot) ?? snapshot;
       pending = false;
     },
   };

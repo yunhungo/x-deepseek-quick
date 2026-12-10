@@ -28,7 +28,7 @@ import { WorkspacePopover } from '@/extension/workspace/WorkspacePopover/Workspa
 import type { ModelPricing } from '@/extension/workspace/pricing';
 import { createTranscript, outgoingParts, toThreadMessage, transcript } from '@/extension/workspace/chat-transcript';
 import { aggregateSessionUsage, completedReplyUsage } from '@/extension/workspace/session-usage';
-import { settleSearchSteps } from '@/extension/workspace/search-activity';
+import { failPendingSearchSteps, hasSearchActivity } from '@/extension/workspace/search-activity';
 import { createStreamSpeed } from '@/extension/workspace/stream-speed';
 import './Conversation.scss';
 
@@ -152,10 +152,10 @@ export default function Conversation({ id, entry, connection, preferred, profile
       const hasReasoning = last?.parts.some((part) => part.type === 'reasoning' && part.text.trim());
       const hasTools = last?.parts.some((part) => part.type === 'tool-readPage');
       const steps = last?.metadata?.searchSteps;
-      const searchSteps = settleSearchSteps(steps, isAbort || isError || isDisconnect || outcome === 'filtered' ? 'failed' : 'completed');
+      const searchSteps = failPendingSearchSteps(steps);
       let failure = isError ? requestFailure.current : '';
       if (!hasAnswer && !hasTools && !outcome) failure = '服务没有返回正文，可以重试或更换模型。';
-      if (last?.role === 'assistant' && !hasAnswer && !hasReasoning && !steps?.length && (outcome || failure)) {
+      if (last?.role === 'assistant' && !hasAnswer && !hasReasoning && !hasSearchActivity(last.metadata) && (outcome || failure)) {
         messages = messages.slice(0, -1);
         last = messages.at(-1);
       }
@@ -181,7 +181,7 @@ export default function Conversation({ id, entry, connection, preferred, profile
   }
   const latest = chat.messages.at(-1);
   const answering = latest?.role === 'assistant' && latest.parts.some((part) => part.type === 'text' && part.text.trim());
-  const receiving = latest?.role === 'assistant' && (Boolean(latest.metadata?.searchSteps?.length) || latest.parts.some((part) =>
+  const receiving = latest?.role === 'assistant' && (hasSearchActivity(latest.metadata) || latest.parts.some((part) =>
     (part.type === 'text' || part.type === 'reasoning') && part.text.trim()));
   const messagesForActions = useRef(chat.messages);
   useLayoutEffect(() => { messagesForActions.current = chat.messages; }, [chat.messages]);

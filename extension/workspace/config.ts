@@ -9,7 +9,7 @@ import type { ProviderId } from '@/extension/api-providers.js';
 import { modelIdPattern } from '@/extension/model-catalog.js';
 import type { DiscoveredModel } from '@/extension/model-catalog.js';
 
-import { isDeepSeekModel, thinkingControls } from './provider-capabilities';
+import { claudeThinking, isDeepSeekModel, thinkingControls } from './provider-capabilities';
 
 export { openAIReasoning, supportsFastMode, supportsWebSearch } from './provider-capabilities';
 
@@ -37,11 +37,14 @@ export function thinkingLevels(connection: Connection, catalog: DiscoveredModel[
     const parsed = thinkingLevelSchema.safeParse(level);
     return parsed.success && parsed.data !== 'off' ? [parsed.data] : [];
   }) ?? [];
-  if (reported.length || found?.levelsExplicitlyEmpty) return ['off', ...reported];
-  return ['off', ...controls.fallback(model)];
+  // A gateway may omit its effort metadata or report an empty list for a known model.
+  if (reported.some((level) => level !== 'none')) return ['off', ...new Set(reported)];
+  const fallback = controls.fallback(model);
+  return fallback.length ? ['off', ...new Set([...reported, ...fallback])] : ['off'];
 }
 
 export function thinkingLabel(provider: ProviderId, effort: ThinkingLevel, model = '') {
   if (effort === 'off' && (provider === 'deepseek' || isDeepSeekModel(model))) return '快速回答';
+  if (effort === 'off' && provider === 'anthropic' && claudeThinking(model)?.off !== 'disabled') return '自动';
   return effort === 'off' ? thinkingControls[provider]?.offLabel ?? thinkingLabels.off : thinkingLabels[effort];
 }

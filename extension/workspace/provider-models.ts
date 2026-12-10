@@ -6,15 +6,18 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { OpenAICompatibleProviderSettings } from '@ai-sdk/openai-compatible';
 import type { OpenAIResponsesProviderOptions } from '@ai-sdk/openai';
+import type { AnthropicProviderOptions } from '@ai-sdk/anthropic';
 import { wrapLanguageModel } from 'ai';
 import type { LanguageModel } from 'ai';
 import { apiProviders } from '@/extension/api-providers.js';
 import { apiFetch } from '@/extension/chat-host.js';
 import type { Connection, ServiceTier, ThinkingLevel } from './config';
-import { isDeepSeekModel, isOpenAIReasoningModel, isThinking, webSearchMode } from './provider-capabilities';
+import { claudeThinking, isDeepSeekModel, isOpenAIReasoningModel, isThinking, webSearchMode } from './provider-capabilities';
 import { tokenCount } from './request-usage';
 import { chatCitations, deepSeekWebTools } from './search-compatibility';
 import { createDeepSeekFileCache, deepSeekFilesFetch } from './deepseek-files';
+import { anthropicSearch } from './anthropic-search';
+import { adaptSearchFetch, deepSeekChatStream, deepSeekMessagesStream } from './search-event-stream';
 
 export type ModelOptions = {
   connection: Connection;
@@ -27,6 +30,28 @@ export type ModelOptions = {
 
 type ModelConfig = { baseURL: string; apiKey: string; fetch: typeof fetch };
 type Adapter = { createModel: (options: ModelOptions, config: ModelConfig) => LanguageModel | Promise<LanguageModel> };
+type AnthropicThinkingOptions = Pick<AnthropicProviderOptions, 'thinking' | 'effort'>;
+type AnthropicRequestOptions = AnthropicThinkingOptions & Pick<AnthropicProviderOptions, 'cacheControl'>;
+
+function anthropicThinkingOptions({ connection, effort }: ModelOptions): AnthropicThinkingOptions | undefined {
+  if (isDeepSeekModel(connection.model)) {
+    return isThinking(effort)
+      ? { thinking: { type: 'enabled', budgetTokens: 1024 },
+          effort: effort === 'max' ? 'max' : effort === 'low' || effort === 'minimal' ? 'low' : 'high' }
+      : { thinking: { type: 'disabled' } };
+  }
+
+  const claude = claudeThinking(connection.model);
+  if (!isThinking(effort)) {
+    return !claude || claude.off === 'default' ? undefined : { thinking: { type: claude.off } };
+  }
+  const level = effort === 'minimal' ? 'low' : effort;
+  if (claude?.mode === 'adaptive') {
+    return { thinking: { type: 'adaptive', display: 'summarized' }, effort: level };
+  }
+  const budget = { low: 1024, medium: 2048, high: 4096, xhigh: 6144, max: 8192 };
+  return { thinking: { type: 'enabled', budgetTokens: budget[level] } };
+}
 
 const convertUsage: NonNullable<OpenAICompatibleProviderSettings['convertUsage']> = (usage) => {
   const input = tokenCount(usage?.prompt_tokens);
@@ -53,6 +78,7 @@ function createCompatibleModel({ connection, effort, serviceTier, webSearch }: M
   const search = webSearch && webSearchMode(connection);
   const model = createOpenAICompatible({
     ...config,
+    fetch: search === 'deepseek' ? adaptSearchFetch(config.fetch, deepSeekChatStream) : config.fetch,
     name: connection.provider,
     includeUsage: true,
     convertUsage,
@@ -98,9 +124,21 @@ const adapters = {
     },
   },
   'anthropic-messages': {
-    async createModel({ connection }, config) {
+    providerOptions(options: ModelOptions): { anthropic: AnthropicRequestOptions } | undefined {
+      const thinking = anthropicThinkingOptions(options);
+      if (options.connection.provider === 'anthropic' && !isDeepSeekModel(options.connection.model)) {
+        // Claude moves this breakpoint with the conversation without rewriting older blocks.
+        return { anthropic: { ...thinking, cacheControl: { type: 'ephemeral' } } };
+      }
+      return thinking ? { anthropic: thinking } : undefined;
+    },
+    async createModel({ connection, webSearch }, config) {
       const { createAnthropic } = await import('@ai-sdk/anthropic');
-      return createAnthropic(config)(connection.model);
+      const fetch = webSearch && isDeepSeekModel(connection.model)
+        ? adaptSearchFetch(config.fetch, deepSeekMessagesStream)
+        : config.fetch;
+      const model = createAnthropic({ ...config, fetch })(connection.model);
+      return webSearch ? wrapLanguageModel({ model, middleware: anthropicSearch }) : model;
     },
     async searchTool() {
       const { anthropic } = await import('@ai-sdk/anthropic');
@@ -116,7 +154,7 @@ const adapters = {
   'openai-chat': { createModel: createCompatibleModel },
   'thinking-chat': { createModel: createCompatibleModel },
 } satisfies Record<(typeof apiProviders)[Connection['provider']]['protocol'], Adapter & {
-  providerOptions?: (options: ModelOptions) => { openai: OpenAIResponsesProviderOptions };
+  providerOptions?: (options: ModelOptions) => { openai: OpenAIResponsesProviderOptions } | { anthropic: AnthropicRequestOptions } | undefined;
   searchTool?: () => Promise<unknown>;
 }>;
 

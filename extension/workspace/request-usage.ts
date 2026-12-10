@@ -35,6 +35,8 @@ export function requestUsage(usage: LanguageModelUsage, provider: ProviderId): P
     reasoning = tokenCount(usageDetail(raw.output_tokens_details, 'reasoning_tokens'));
   }
   if (raw && provider === 'anthropic') {
+    if (raw.dsquick_missing_input_tokens === true) input = undefined;
+    if (raw.dsquick_missing_output_tokens === true) output = undefined;
     if (raw.cache_read_input_tokens == null) cached = undefined;
     if (raw.cache_creation_input_tokens == null) cacheWrite = undefined;
   }
